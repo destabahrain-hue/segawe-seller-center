@@ -51,18 +51,9 @@ export const MENU = [
   ]},
   { grup: 'Operasional', item: [
     { href: '/pesanan',    label: 'Pesanan',    Icon: IBag, anak: [
-        { href: '/pesanan?s=baru',       label: 'Pesanan baru',   kunci: 'baru' },
-        { href: '/pesanan?s=gagalpack',  label: 'Proses gagal',   kunci: 'gagalpack' },
-        { href: '/pesanan?s=verifikasi', label: 'Menunggu marketplace', kunci: 'verifikasi' },
-        { href: '/pesanan?s=sisih',      label: 'Disisihkan',     kunci: 'sisih' },
-        { href: '/pesanan?s=proses',     label: 'Sedang dikemas', kunci: 'proses' },
+        // Status pesanan ada di kartu halaman Pesanan, bukan sub-menu.
+        { href: '/pesanan',              label: 'Kelola Pesanan' },
         { href: '/pesanan/scan',         label: 'Scan & Kirim' },
-        { href: '/pesanan?s=pickup',     label: 'Siap dijemput',  kunci: 'pickup' },
-        { href: '/pesanan?s=dikirim',    label: 'Dikirim',        kunci: 'dikirim' },
-        { href: '/pesanan?s=selesai',    label: 'Selesai',        kunci: 'selesai' },
-        { href: '/pesanan?s=batal',      label: 'Batal',          kunci: 'batal' },
-        { href: '/pesanan?s=unpaid',     label: 'Belum dibayar',  kunci: 'unpaid' },
-        { href: '/pesanan?s=semua',      label: 'Semua pesanan',  kunci: 'semua' },
         { href: '/pesanan/retur',        label: 'Purna Jual' },
         { href: '/pesanan/template',     label: 'Template Ekspor' },
       ] },
@@ -113,16 +104,11 @@ export function posisiMenu(path, cari) {
 }
 
 /**
- * Sub-menu yang sedang dibuka. Halaman Pesanan menyimpan tab di parameter
- * `s` (tanpa parameter = Pesanan baru); anak lain cocok lewat jalur dan,
- * kalau alamatnya membawa parameter, nilai parameternya juga.
+ * Sub-menu yang sedang dibuka: cocok lewat jalur dan, kalau alamatnya
+ * membawa parameter, nilai parameternya juga.
  */
 export function anakDibuka(a, path, cari) {
   const [jalurA, kueriA] = a.href.split('?');
-  if (a.kunci) {
-    const s = cari?.get('s') || null;
-    return path === '/pesanan' && (s ? s.split(',')[0] === a.kunci : a.kunci === 'baru');
-  }
   if (path !== jalurA) return false;
   if (!kueriA) return true;
   return [...new URLSearchParams(kueriA).entries()].every(([k, v]) => {
