@@ -23,14 +23,24 @@ export async function register() {
   const port = process.env.PORT || 3000;
   const alamat = `http://127.0.0.1:${port}/api/cron`;
 
+  /**
+   * Ditunggu sampai hampir satu interval penuh, bukan 55 detik. Dulu putaran
+   * yang wajar makan lebih dari semenit, jadi tiap 5 menit tercatat "gagal:
+   * aborted due to timeout" padahal pekerjaannya tetap jalan di server —
+   * ringkasan hasilnya tidak pernah sampai ke log. Putaran yang bertumpuk
+   * dicegah oleh penjaga di lib/penjadwal.js.
+   */
+  const batasTunggu = Math.max(menit * 60 - 15, 45) * 1000;
+
   async function panggil() {
     try {
       const r = await fetch(alamat, {
         headers: { 'x-cron-secret': rahasia },
-        signal: AbortSignal.timeout(55000),
+        signal: AbortSignal.timeout(batasTunggu),
       });
       const j = await r.json().catch(() => ({}));
-      if (!j.dilewati) console.log('[penjadwal]', j.ringkas || `HTTP ${r.status}`);
+      if (j.alasan) console.log('[penjadwal] dilewati:', j.alasan);
+      else if (!j.dilewati) console.log('[penjadwal]', j.ringkas || `HTTP ${r.status}`);
     } catch (e) {
       console.error('[penjadwal] gagal:', String(e.message).slice(0, 160));
     }

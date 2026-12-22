@@ -13,7 +13,7 @@ export const viewport = {
   // viewportFit cover + padding aman di CSS = konten tidak tertutup notch.
   viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#2952E3' },
+    { media: '(prefers-color-scheme: light)', color: '#4361FF' },
     { media: '(prefers-color-scheme: dark)', color: '#0F1320' },
   ],
 };
@@ -25,12 +25,22 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+          href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" />
         {/* Cegah kedip tema sebelum React jalan */}
         <script dangerouslySetInnerHTML={{ __html:
-          `try{var t=localStorage.getItem('nsc.theme');if(t==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}` }} />
+          `try{var t=localStorage.getItem('nsc.theme');if(t==='dark')document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('nsc.sembunyi')==='1')document.documentElement.setAttribute('data-sembunyi','');}catch(e){}` }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {/* Service uji Railway memakai salinan database tanpa token toko. Pita ini mencegah
+            orang mengira sedang bekerja di Segawe sungguhan. */}
+        {process.env.MODE_UJI === '1' && (
+          <div role="note" style={{ position: 'sticky', top: 0, zIndex: 1000, background: '#B45309', color: '#fff',
+            textAlign: 'center', fontWeight: 700, fontSize: 13, padding: '6px 12px' }}>
+            SERVICE UJI. Data salinan, tidak tersambung ke Shopee. Perubahan di sini tidak memengaruhi toko.
+          </div>
+        )}
+        {children}
+      </body>
     </html>
   );
 }

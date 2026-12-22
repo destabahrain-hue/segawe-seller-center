@@ -2,12 +2,14 @@ import Shell from '../Shell';
 import { Catatan, Kosong } from '../UI';
 import { HppInput, TambahMaster, Tautkan, HapusMaster, LepasTaut, AutoMap } from './Editor';
 import PilihMassal from './PilihMassal';
+import ImporHpp from './ImporHpp';
 import Paginasi, { PER_HALAMAN, bacaPer } from '../Paginasi';
 import { peranSekarang, bolehUang } from '@/lib/auth';
 import { ensureSchema, q } from '@/lib/db';
 import { daftarSkuTiktok } from '@/lib/tiktok-laporan';
 import { Taut as TautTiktok } from '../tiktok/sku/Taut';
 import { rp, num, tgl } from '@/lib/fmt';
+import { skuProduk, skuPesanan } from '@/lib/sku-toko';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,13 +76,13 @@ export default async function MasterSku({ searchParams }) {
        FROM master_sku_component c JOIN master_sku ms ON ms.id = c.child_id`),
     q(`
        SELECT shop_id, shop_name, sku FROM (
-         SELECT o.shop_id, s.shop_name, COALESCE(oi.model_sku, oi.item_sku) AS sku
+         SELECT o.shop_id, s.shop_name, ${skuPesanan('oi', 'o')} AS sku
          FROM order_items oi
          JOIN orders o ON o.id = oi.order_id
          LEFT JOIN shops s ON s.shop_id = o.shop_id
          UNION
          SELECT p.shop_id, s2.shop_name,
-                COALESCE(NULLIF(TRIM(pm.model_sku),''), NULLIF(TRIM(p.item_sku),'')) AS sku
+                ${skuProduk('pm', 'p')} AS sku
          FROM products p
          LEFT JOIN product_models pm ON pm.product_id = p.id
          LEFT JOIN shops s2 ON s2.shop_id = p.shop_id
@@ -92,7 +94,14 @@ export default async function MasterSku({ searchParams }) {
        GROUP BY shop_id, shop_name, sku
        ORDER BY shop_name NULLS LAST, sku
        LIMIT 300`),
-    q(`SELECT m.shop_id, m.shop_sku, m.auto_linked, m.master_sku_id, s.shop_name, ms.code, ms.name
+    // "listing" = berapa produk di toko itu yang memakai kode SKU ini. Satu
+    // tautan berlaku untuk semuanya, karena tautan dikunci per toko + kode SKU.
+    q(`SELECT m.shop_id, m.shop_sku, m.auto_linked, m.master_sku_id, s.shop_name, ms.code, ms.name,
+              (SELECT COUNT(DISTINCT p.id)::int
+                 FROM products p
+                 LEFT JOIN product_models pm ON pm.product_id = p.id
+                WHERE p.shop_id = m.shop_id
+                  AND ${skuProduk('pm', 'p')} = m.shop_sku) AS listing
        FROM sku_mapping m
        LEFT JOIN shops s ON s.shop_id = m.shop_id
        LEFT JOIN master_sku ms ON ms.id = m.master_sku_id
@@ -166,6 +175,8 @@ export default async function MasterSku({ searchParams }) {
         <div className="form-row" style={{ marginBottom: 'var(--s4)' }}>
         <AutoMap />
       </div>
+
+      {uang && <ImporHpp />}
 
       {(() => {
         const tab = [
@@ -284,6 +295,11 @@ export default async function MasterSku({ searchParams }) {
                                         {d.shop_name || `Toko ${d.shop_id}`}
                                       </span>
                                       <span className="mono">{d.shop_sku}</span>
+                                      {Number(d.listing) > 1 && (
+                                        <span className="t-mute" style={{ fontSize: 11.5 }}>
+                                          dipakai di {num(d.listing)} listing
+                                        </span>
+                                      )}
                                       <span className={'badge ' + (d.auto_linked ? 'b-mute' : 'b-info')}>
                                         {d.auto_linked ? 'otomatis' : 'manual'}
                                       </span>
@@ -400,7 +416,12 @@ export default async function MasterSku({ searchParams }) {
               {sudah.map((s, i) => (
                 <tr key={i}>
                   <td className="t-strong">{s.shop_name || `Toko ${s.shop_id}`}</td>
-                  <td className="mono">{s.shop_sku}</td>
+                  <td className="mono">{s.shop_sku}
+                    {Number(s.listing) > 1 && (
+                      <span className="t-mute" style={{ fontFamily: 'inherit', fontSize: 11.5 }}>
+                        {' '}· {num(s.listing)} listing
+                      </span>
+                    )}</td>
                   <td>{s.code ? <><span className="t-strong">{s.code}</span> <span className="t-mute">{s.name}</span></> : <span className="t-mute">—</span>}</td>
                   <td><span className={'badge ' + (s.auto_linked ? 'b-mute' : 'b-info')}>
                     {s.auto_linked ? 'otomatis' : 'manual'}</span></td>

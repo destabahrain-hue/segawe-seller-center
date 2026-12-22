@@ -60,6 +60,8 @@ export default function AutoSegar({ detik = 60 }) {
 
   return (
     <button className="btn btn-sm btn-ghost" onClick={() => setNyala(!nyala)}
+            aria-label={nyala ? `Penyegaran otomatis menyala, ${sisa} detik lagi` : 'Penyegaran otomatis mati'}
+            aria-pressed={nyala}
             title={nyala
               ? 'Penyegaran otomatis menyala — klik untuk mematikan'
               : 'Penyegaran otomatis mati — klik untuk menyalakan'}
@@ -69,7 +71,8 @@ export default function AutoSegar({ detik = 60 }) {
         background: nyala ? 'var(--pos)' : 'var(--line-strong)',
         opacity: sibuk ? .4 : 1, transition: 'opacity 150ms',
       }} />
-      <span className="num" style={{ fontSize: 11.5, color: 'var(--ink-3)', minWidth: 54 }}>
+      <span className="num sembunyi-hp" aria-hidden="true"
+            style={{ fontSize: 11.5, color: 'var(--ink-3)', minWidth: 54 }}>
         {nyala ? (sibuk ? 'memuat…' : `segar ${sisa}s`) : 'otomatis mati'}
       </span>
     </button>

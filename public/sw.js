@@ -48,3 +48,28 @@ self.addEventListener('fetch', (e) => {
 
 // Dipakai tombol "Pasang aplikasi" untuk memaksa versi baru dipakai.
 self.addEventListener('message', (e) => { if (e.data === 'lewati') self.skipWaiting(); });
+
+// ── Notifikasi chat (Web Push) ──
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { isi: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.judul || 'Chat baru', {
+    body: d.isi || '',
+    tag: d.tag || 'chat',
+    renotify: true,          // pesan berikutnya di percakapan yang sama tetap berbunyi
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    data: { url: d.url || '/chat' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const tujuan = new URL(e.notification.data?.url || '/chat', self.location.origin).href;
+  e.waitUntil((async () => {
+    const semua = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const ada = semua.find((c) => new URL(c.url).origin === self.location.origin);
+    if (ada) { await ada.focus(); return ada.navigate(tujuan).catch(() => self.clients.openWindow(tujuan)); }
+    return self.clients.openWindow(tujuan);
+  })());
+});

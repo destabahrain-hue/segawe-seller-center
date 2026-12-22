@@ -15,13 +15,14 @@ export const dynamic = 'force-dynamic';
  * membuka halaman ini — tidak perlu mengubah peran satu per satu.
  */
 
-const URUTAN = { habis: 0, pesan: 1, waspada: 2, aman: 3, diam: 4 };
+const URUTAN = { habis: 0, pesan: 1, waspada: 2, berlebih: 3, aman: 4, diam: 5 };
 
 const LENCANA = {
   habis:   ['b-neg',  'Habis'],
   pesan:   ['b-neg',  'Saatnya pesan'],
   waspada: ['b-warn', 'Waspada'],
   diam:    ['b-mute', 'Tidak ada penjualan'],
+  berlebih: ['b-info', 'Berlebih'],
   aman:    ['b-pos',  'Aman'],
 };
 
@@ -57,6 +58,7 @@ export default async function DOS({ searchParams }) {
     ['habis',   'Habis',          rd.habis],
     ['waspada', 'Waspada',        rd.waspada],
     ['diam',    'Tidak laku',     rd.diam],
+    ['berlebih', 'Berlebih',      rd.berlebih],
     ['semua',   'Semua SKU',      semua.length],
   ];
 
@@ -72,6 +74,7 @@ export default async function DOS({ searchParams }) {
         <Kpi label="Waspada" nilai={num(rd.waspada)} warna={rd.waspada ? 'var(--warn)' : undefined}
              sub="menipis dalam waktu dekat" />
         <Kpi label="Tidak ada penjualan" nilai={num(rd.diam)} sub="30 hari terakhir" />
+        <Kpi label="Berlebih" nilai={num(rd.berlebih)} sub={`stok > ${(BAWAAN.leadTime + BAWAAN.target) * 2} hari penjualan`} />
         <Kpi label="Master SKU dipantau" nilai={num(semua.length)} sub="tunggal + paket" />
       </div>
 

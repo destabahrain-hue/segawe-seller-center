@@ -21,7 +21,7 @@ export function Kpi({ label, nilai, delta, sub, lead, warna }) {
 }
 
 /** Pita laba — elemen tanda tangan dashboard. */
-export function Ledger({ t, keterangan }) {
+export function Ledger({ t, keterangan, label = 'Omzet hari ini' }) {
   const o = t.omzet || 0;
   const bagi = (v) => (o ? (v / o) * 100 : 0);
   const seg = [
@@ -39,7 +39,7 @@ export function Ledger({ t, keterangan }) {
               sedangkan laba mengandung perkiraan selama masih ada pesanan
               yang dananya belum dilepas Shopee. Angka pasti yang pantas
               jadi kepala halaman. */}
-          <div className="ledger-lab">Omzet hari ini</div>
+          <div className="ledger-lab">{label}</div>
           <div className="ledger-big num">{rp(o)}</div>
         </div>
         <div className="ledger-meta">

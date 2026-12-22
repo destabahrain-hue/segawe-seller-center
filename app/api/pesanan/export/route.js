@@ -21,6 +21,8 @@ export async function GET(req) {
     r: u.searchParams.get('r'),
     dari: u.searchParams.get('dari'),
     sampai: u.searchParams.get('sampai'),
+    jamDari: u.searchParams.get('jam_dari'),
+    jamSampai: u.searchParams.get('jam_sampai'),
   });
   const opsi = {
     status,

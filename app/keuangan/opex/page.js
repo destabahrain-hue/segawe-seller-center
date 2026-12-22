@@ -4,7 +4,7 @@ import { FormOpex, FormTokoManual, TombolSalin, TombolHapus, UnggahTiktok,
          UnggahBonus } from './Form';
 import { peranSekarang, bolehUang } from '@/lib/auth';
 import { ensureSchema } from '@/lib/db';
-import { opexBulan, tokoManualBulan, awalBulan, JENIS_OPEX } from '@/lib/opex';
+import { opexBulan, tokoManualBulan, awalBulan, JENIS_OPEX, KATEGORI_OPEX, kategoriOpex, cariOpex } from '@/lib/opex';
 import { daftarBonus, LABEL_JENIS } from '@/lib/bonus-iklan';
 import { rp, num } from '@/lib/fmt';
 
@@ -45,9 +45,13 @@ export default async function HalamanOpex({ searchParams }) {
   const d = new Date(bulan);
   const akhir = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))
     .toISOString().slice(0, 10);
-  const [ox, manual, bonus] = await Promise.all([
-    opexBulan(bulan), tokoManualBulan(bulan), daftarBonus(bulan, akhir),
+  const cari = String(searchParams?.cari ?? '').trim();
+  const [ox, manual, bonus, hasilCari] = await Promise.all([
+    opexBulan(bulan), tokoManualBulan(bulan), daftarBonus(bulan, akhir), cariOpex(cari),
   ]);
+  const perKategori = KATEGORI_OPEX.map((k) => ({
+    k, total: ox.baris.filter((r) => kategoriOpex(r.jenis) === k).reduce((a, r) => a + Number(r.nominal || 0), 0),
+  })).filter((x) => x.total > 0);
   const totalBonus = bonus.reduce((a, r) => a + Number(r.total || 0), 0);
   const totalManual = manual.reduce((a, r) => ({
     penjualan: a.penjualan + Number(r.penjualan || 0),
@@ -79,11 +83,44 @@ export default async function HalamanOpex({ searchParams }) {
             <button className="btn btn-sm btn-primary" type="submit">Terapkan</button>
           </form>
         </div>
+        <div className="filter-row">
+          <div className="filter-key">Cari</div>
+          <form method="get" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input type="hidden" name="bulan" value={bulan} />
+            <label className="sr" htmlFor="cari-opex">Cari jenis atau catatan</label>
+            <input id="cari-opex" name="cari" defaultValue={cari} placeholder="Jenis atau catatan, semua bulan" style={{ minWidth: 220 }} />
+            <button className="btn btn-sm" type="submit">Cari</button>
+            {cari && <a className="btn btn-sm" href={`/keuangan/opex?bulan=${bulan}`}>Hapus pencarian</a>}
+          </form>
+        </div>
       </div>
+
+      {cari && (
+        <div className="card" style={{ marginBottom: 'var(--s4)' }}>
+          <div className="card-head"><h2>Hasil pencarian "{cari}"</h2><span className="badge b-mute">{num(hasilCari.length)} baris</span></div>
+          {hasilCari.length ? (
+            <div className="table-wrap">
+              <table className="wide">
+                <thead><tr><th>Bulan</th><th>Jenis</th><th>Kategori</th><th className="t-right">Nominal</th><th>Catatan</th></tr></thead>
+                <tbody>
+                  {hasilCari.map((r) => (
+                    <tr key={r.id}>
+                      <td><a href={`/keuangan/opex?bulan=${r.bulan}`}>{labelBulan(r.bulan)}</a></td>
+                      <td>{r.jenis}</td><td>{kategoriOpex(r.jenis)}</td>
+                      <td className="t-right">{rp(r.nominal)}</td><td>{r.catatan || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <Kosong judul="Tidak ada beban yang cocok." anak="Pencarian mencakup nama jenis dan catatan di semua bulan." />}
+        </div>
+      )}
 
       <div className="kpi-row" style={{ marginBottom: 'var(--s4)' }}>
         <Kpi label="Total beban operasional" nilai={rp(ox.total)} sub={labelBulan(bulan)} lead />
-        <Kpi label="Jumlah pos beban" nilai={String(ox.baris.length)} />
+        <Kpi label="Jumlah pos beban" nilai={String(ox.baris.length)}
+             sub={perKategori.map((x) => `${x.k} ${rp(x.total)}`).join(' · ') || 'belum ada'} />
         <Kpi label="Laba toko manual" nilai={rp(labaManual)}
              sub={manual.length ? `${manual.length} toko` : 'belum ada'} />
       </div>
@@ -107,6 +144,7 @@ export default async function HalamanOpex({ searchParams }) {
               <thead>
                 <tr>
                   <th className="sticky-c">Jenis</th>
+                  <th>Kategori</th>
                   <th className="t-right">Nominal</th>
                   <th>Catatan</th>
                   <th />
@@ -116,6 +154,7 @@ export default async function HalamanOpex({ searchParams }) {
                 {ox.baris.map((r) => (
                   <tr key={r.id}>
                     <td className="sticky-c">{r.jenis}</td>
+                    <td className="t-mute">{kategoriOpex(r.jenis)}</td>
                     <td className="t-right">{rp(r.nominal)}</td>
                     <td>{r.catatan || '—'}</td>
                     <td className="t-right"><TombolHapus id={r.id} jenis="opex" /></td>
@@ -123,6 +162,7 @@ export default async function HalamanOpex({ searchParams }) {
                 ))}
                 <tr>
                   <td className="sticky-c"><b>Total</b></td>
+                  <td />
                   <td className="t-right"><b>{rp(ox.total)}</b></td>
                   <td colSpan={2} />
                 </tr>

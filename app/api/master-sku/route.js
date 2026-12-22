@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { q, one, log } from '@/lib/db';
 import { hariJakarta } from '@/lib/fmt';
+import { sesi } from '@/lib/auth';
+import { skuProduk, skuPesanan, skuIndukProduk, skuIndukPesanan } from '@/lib/sku-toko';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,13 +17,13 @@ async function usulOtomatis() {
   // Sumbernya SKU yang benar-benar pernah muncul di pesanan.
   const baris = await q(`
     SELECT o.shop_id, s.shop_name,
-           COALESCE(NULLIF(oi.model_sku,''), NULLIF(oi.item_sku,'')) AS sku,
+           ${skuPesanan('oi', 'o', { trim: false })} AS sku,
            oi.item_name AS nama, COUNT(*) AS n
     FROM order_items oi
     JOIN orders o ON o.id = oi.order_id
     LEFT JOIN shops s ON s.shop_id = o.shop_id
     LEFT JOIN sku_mapping m ON m.shop_id = o.shop_id
-          AND m.shop_sku = COALESCE(NULLIF(oi.model_sku,''), NULLIF(oi.item_sku,''))
+          AND m.shop_sku = ${skuPesanan('oi', 'o', { trim: false })}
     -- Syaratnya master_sku_id kosong, BUKAN barisnya tidak ada.
     -- Saat sebuah Master SKU dihapus, baris sku_mapping-nya TIDAK ikut
     -- terhapus: kunci asingnya ON DELETE SET NULL, jadi barisnya tetap
@@ -30,7 +32,7 @@ async function usulOtomatis() {
     -- "SKU toko belum tertaut" di halaman tetap menampilkannya — dua
     -- definisi "belum tertaut" yang berbeda di satu layar.
     WHERE m.master_sku_id IS NULL
-      AND COALESCE(NULLIF(oi.model_sku,''), NULLIF(oi.item_sku,'')) IS NOT NULL
+      AND ${skuPesanan('oi', 'o', { trim: false })} IS NOT NULL
     GROUP BY 1,2,3,4`);
 
   const adaMaster = await q('SELECT id, code, name FROM master_sku');
@@ -108,16 +110,39 @@ export async function POST(req) {
     }
 
     if (b.aksi === 'hapus-hpp') {
+      const lama = await one(
+        `SELECT h.master_sku_id, h.hpp, h.effective_from::text AS berlaku, ms.code
+           FROM master_sku_hpp h JOIN master_sku ms ON ms.id = h.master_sku_id WHERE h.id = $1`, [b.id]);
       await q('DELETE FROM master_sku_hpp WHERE id = $1', [b.id]);
+      if (lama) {
+        await log('hpp', `HPP ${lama.code} berlaku ${lama.berlaku} dihapus`, {
+          ok: false, detail: { master_sku_id: Number(lama.master_sku_id), code: lama.code, lama: { hpp: Number(lama.hpp), berlaku: lama.berlaku }, baru: null },
+        });
+      }
       return NextResponse.json({ ok: true });
     }
 
     if (b.aksi === 'hpp') {
+      const berlaku = b.effective_from || hariJakarta(), hppBaru = Number(b.hpp) || 0;
+      // HPP yang berlaku sebelum perubahan ini, untuk dicatat sebagai nilai lama.
+      const lama = await one(
+        `SELECT ms.code, h.hpp, h.effective_from::text AS effective_from FROM master_sku ms
+           LEFT JOIN LATERAL (SELECT hpp, effective_from FROM master_sku_hpp
+                               WHERE master_sku_id = ms.id AND effective_from <= $2::date
+                               ORDER BY effective_from DESC LIMIT 1) h ON true
+          WHERE ms.id = $1`, [b.id, berlaku]);
       await q(
-        `INSERT INTO master_sku_hpp (master_sku_id, hpp, effective_from)
-         VALUES ($1,$2,$3)
-         ON CONFLICT (master_sku_id, effective_from) DO UPDATE SET hpp = EXCLUDED.hpp`,
-        [b.id, Number(b.hpp) || 0, b.effective_from || hariJakarta()]);
+        `INSERT INTO master_sku_hpp (master_sku_id, hpp, effective_from, dicatat_oleh)
+         VALUES ($1,$2,$3,$4)
+         ON CONFLICT (master_sku_id, effective_from) DO UPDATE SET hpp = EXCLUDED.hpp, dicatat_oleh = EXCLUDED.dicatat_oleh`,
+        [b.id, hppBaru, berlaku, sesi()?.nama || null]);
+      await log('hpp', `HPP ${lama?.code || b.id} diubah menjadi ${hppBaru} berlaku ${berlaku}`, {
+        detail: {
+          master_sku_id: Number(b.id), code: lama?.code || null,
+          lama: lama?.hpp != null ? { hpp: Number(lama.hpp), berlaku: lama.effective_from } : null,
+          baru: { hpp: hppBaru, berlaku },
+        },
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -163,12 +188,12 @@ export async function POST(req) {
       sumber AS (
         SELECT DISTINCT o.shop_id, x.sku
         FROM orders o JOIN order_items oi ON oi.order_id = o.id
-        CROSS JOIN LATERAL (VALUES (oi.model_sku), (oi.item_sku)) AS x(sku)
+        CROSS JOIN LATERAL (VALUES (oi.model_sku), (${skuIndukPesanan('oi', 'o')})) AS x(sku)
         WHERE NULLIF(TRIM(x.sku), '') IS NOT NULL
         UNION
         SELECT DISTINCT p.shop_id, y.sku
         FROM products p LEFT JOIN product_models pm ON pm.product_id = p.id
-        CROSS JOIN LATERAL (VALUES (pm.model_sku), (p.item_sku)) AS y(sku)
+        CROSS JOIN LATERAL (VALUES (pm.model_sku), (${skuIndukProduk('p')})) AS y(sku)
         WHERE NULLIF(TRIM(y.sku), '') IS NOT NULL
       )
       INSERT INTO sku_mapping (shop_id, shop_sku, master_sku_id, auto_linked)
@@ -317,9 +342,9 @@ export async function POST(req) {
         if (ms.baru) dibuat++;
 
         const toko = await q(`
-          SELECT DISTINCT o.shop_id, COALESCE(NULLIF(oi.model_sku,''), NULLIF(oi.item_sku,'')) AS sku
+          SELECT DISTINCT o.shop_id, ${skuPesanan('oi', 'o', { trim: false })} AS sku
           FROM order_items oi JOIN orders o ON o.id = oi.order_id
-          WHERE COALESCE(NULLIF(oi.model_sku,''), NULLIF(oi.item_sku,'')) = ANY($1::text[])`,
+          WHERE ${skuPesanan('oi', 'o', { trim: false })} = ANY($1::text[])`,
           [u.varian]);
 
         for (const t of toko) {
@@ -350,17 +375,17 @@ export async function POST(req) {
       // sebagai tambahan bila diminta, untuk produk yang sudah dihapus di Shopee.
       const dariProduk = await q(`
         SELECT p.shop_id, s.shop_name,
-               COALESCE(NULLIF(TRIM(pm.model_sku),''), NULLIF(TRIM(p.item_sku),'')) AS sku,
+               ${skuProduk('pm', 'p')} AS sku,
                p.name AS item_name, 1::int AS n
         FROM products p
         LEFT JOIN product_models pm ON pm.product_id = p.id
         LEFT JOIN shops s ON s.shop_id = p.shop_id
         LEFT JOIN sku_mapping m ON m.shop_id = p.shop_id
-              AND m.shop_sku = COALESCE(NULLIF(TRIM(pm.model_sku),''), NULLIF(TRIM(p.item_sku),''))
+              AND m.shop_sku = ${skuProduk('pm', 'p')}
         -- Lihat catatan di usulOtomatis: baris sku_mapping tetap tinggal
         -- dengan master_sku_id kosong setelah Master SKU-nya dihapus.
         WHERE m.master_sku_id IS NULL
-          AND COALESCE(NULLIF(TRIM(pm.model_sku),''), NULLIF(TRIM(p.item_sku),'')) IS NOT NULL
+          AND ${skuProduk('pm', 'p')} IS NOT NULL
         GROUP BY 1,2,3,4`);
 
       let baris = dariProduk;
@@ -368,17 +393,17 @@ export async function POST(req) {
       if (b.sumber === 'produk+pesanan') {
         const dariPesanan = await q(`
           SELECT o.shop_id, s.shop_name,
-                 COALESCE(NULLIF(TRIM(oi.model_sku),''), NULLIF(TRIM(oi.item_sku),'')) AS sku,
+                 ${skuPesanan('oi', 'o')} AS sku,
                  oi.item_name, COUNT(*)::int AS n
           FROM order_items oi
           JOIN orders o ON o.id = oi.order_id
           LEFT JOIN shops s ON s.shop_id = o.shop_id
           LEFT JOIN sku_mapping m ON m.shop_id = o.shop_id
-                AND m.shop_sku = COALESCE(NULLIF(TRIM(oi.model_sku),''), NULLIF(TRIM(oi.item_sku),''))
+                AND m.shop_sku = ${skuPesanan('oi', 'o')}
           -- Sama seperti dua kueri di atas: yang menentukan master_sku_id
           -- kosong, bukan ada-tidaknya barisnya.
           WHERE m.master_sku_id IS NULL
-            AND COALESCE(NULLIF(TRIM(oi.model_sku),''), NULLIF(TRIM(oi.item_sku),'')) IS NOT NULL
+            AND ${skuPesanan('oi', 'o')} IS NOT NULL
           GROUP BY 1,2,3,4`);
         const sudah = new Set(dariProduk.map((r) => `${r.shop_id}|${r.sku}`));
         baris = dariProduk.concat(dariPesanan.filter((r) => !sudah.has(`${r.shop_id}|${r.sku}`)));

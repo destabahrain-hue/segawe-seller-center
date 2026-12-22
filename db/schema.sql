@@ -1129,6 +1129,51 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_moves_tiktok_order
 ALTER TABLE ad_spend_item ADD COLUMN IF NOT EXISTS impression BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE ad_spend_item ADD COLUMN IF NOT EXISTS clicks     BIGINT NOT NULL DEFAULT 0;
 
+-- ══════════════════════════════════════════════════════════════════════
+--  ALOKASI UANG (12 Okt 2026, diangkat dari Rida Seller Center)
+--  Saldo Penjual Shopee per toko + saldo rekening bank yang diketik tangan.
+-- ══════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS saldo_toko (
+  shop_id       BIGINT PRIMARY KEY REFERENCES shops(shop_id) ON DELETE CASCADE,
+  saldo         NUMERIC(16,2),
+  mata_uang     TEXT,
+  transaksi_at  TIMESTAMPTZ,
+  diambil_at    TIMESTAMPTZ,
+  kolom         TEXT,
+  contoh_kolom  TEXT,
+  galat         TEXT
+);
+CREATE TABLE IF NOT EXISTS rekening (
+  id         BIGSERIAL PRIMARY KEY,
+  nama       TEXT NOT NULL,
+  bank       TEXT,
+  aktif      BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS saldo_rekening (
+  id          BIGSERIAL PRIMARY KEY,
+  rekening_id BIGINT NOT NULL REFERENCES rekening(id) ON DELETE CASCADE,
+  saldo       NUMERIC(16,2) NOT NULL,
+  tanggal     DATE NOT NULL DEFAULT CURRENT_DATE,
+  catatan     TEXT,
+  oleh        TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_saldo_rekening ON saldo_rekening (rekening_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS mutasi_rekening (
+  id          BIGSERIAL PRIMARY KEY,
+  rekening_id BIGINT NOT NULL REFERENCES rekening(id) ON DELETE CASCADE,
+  arah        TEXT NOT NULL CHECK (arah IN ('masuk','keluar')),
+  nominal     NUMERIC(16,2) NOT NULL CHECK (nominal > 0),
+  sumber      TEXT NOT NULL DEFAULT 'manual',
+  ref_id      TEXT,
+  keterangan  TEXT,
+  tanggal     DATE NOT NULL DEFAULT CURRENT_DATE,
+  oleh        TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_mutasi_rekening ON mutasi_rekening (rekening_id, created_at DESC);
+
 DROP VIEW IF EXISTS pesanan_item_v;
 DROP VIEW IF EXISTS pesanan_v;
 
@@ -1210,3 +1255,542 @@ SELECT -(abs(hashtext(MIN(i.line_item_id)))::bigint) - 1,
        COUNT(*)::int, i.sale_price, MAX(i.sku_image)
   FROM tiktok_order_items i
  GROUP BY i.order_id, i.product_name, i.seller_sku, i.sale_price;
+
+-- ── Log aktivitas berpelaku (Virtual Office paket 3, 19 Nov 2026) ──
+--  Sebelumnya activity_log tidak mencatat siapa pelakunya. Meja Audit di
+--  Virtual Office butuh pelaku untuk perubahan harga, HPP, dan cetak resi.
+--  sumber: layar (orang lewat aplikasi), penjadwal (proses otomatis),
+--  virtual-office (tindakan yang sudah di-ACC Prima).
+--  detail menyimpan nilai lama dan baru supaya perubahan bisa ditelusuri.
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS pelaku_id   BIGINT;
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS pelaku_nama TEXT;
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS sumber      TEXT;
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS detail      JSONB;
+CREATE INDEX IF NOT EXISTS idx_activity_waktu ON activity_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_kind  ON activity_log (kind, created_at DESC);
+ALTER TABLE master_sku_hpp ADD COLUMN IF NOT EXISTS dicatat_oleh TEXT;
+
+-- ═══════════════════════════════════════════════════════════════════
+--  Ulasan produk (24 Nov 2026)
+-- ═══════════════════════════════════════════════════════════════════
+--  Sumber: v2.product.get_comment. Bentuk kolom mengikuti balasan yang
+--  tertulis di dokumentasi Shopee; `mentah` menyimpan balasan penuh supaya
+--  field baru tidak hilang diam-diam sebelum sempat ditampilkan.
+--
+--  buyer_username SENGAJA tidak disimpan (juga dibuang dari `mentah`).
+--  Yang disimpan hanya pembeli_id — sidik yang sama dengan tabel orders —
+--  jadi ulasan tetap bisa dikaitkan ke pelanggan tanpa menambah satu
+--  tempat lagi yang harus dibersihkan oleh aturan privasi 90 hari.
+--
+--  comment_id TEXT, bukan BIGINT: dokumentasi menyebut tipenya string
+--  sementara contohnya angka. Teks menampung keduanya.
+CREATE TABLE IF NOT EXISTS ulasan (
+  shop_id       BIGINT NOT NULL,
+  comment_id    TEXT   NOT NULL,
+  item_id       BIGINT,
+  order_sn      TEXT,
+  rating        SMALLINT,
+  komentar      TEXT,
+  pembeli_id    TEXT,
+  model_ids     JSONB NOT NULL DEFAULT '[]'::jsonb,   -- model_id_list sebagai teks
+  gambar        JSONB NOT NULL DEFAULT '[]'::jsonb,   -- media.image_url_list
+  video         JSONB NOT NULL DEFAULT '[]'::jsonb,   -- media.video_url_list
+  editable      TEXT,                                 -- EXPIRED / EDITABLE / HAVE_EDIT_ONCE
+  tersembunyi   BOOLEAN,
+  dibuat        TIMESTAMPTZ,
+  balasan       TEXT,
+  balasan_waktu TIMESTAMPTZ,
+  balasan_tersembunyi BOOLEAN,
+  mentah        JSONB,
+  fetched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (shop_id, comment_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ulasan_waktu  ON ulasan (dibuat DESC);
+CREATE INDEX IF NOT EXISTS idx_ulasan_item   ON ulasan (shop_id, item_id, dibuat DESC);
+CREATE INDEX IF NOT EXISTS idx_ulasan_rating ON ulasan (rating, dibuat DESC);
+CREATE INDEX IF NOT EXISTS idx_ulasan_order  ON ulasan (order_sn);
+
+--  Satu baris per unit sapuan: item_id = 0 berarti sapuan seluruh toko,
+--  selain itu sapuan satu produk.
+--
+--  terpotong = Shopee masih punya ulasan yang tidak dipulangkan (batas
+--  500–1.000 per sapuan). Penanda ini yang memutuskan apakah produk toko
+--  itu perlu disapu satu per satu, dan ditampilkan di halaman supaya
+--  "sudah ditarik" tidak dibaca sebagai "sudah lengkap".
+--
+--  urutan = baru_dulu / lama_dulu, dideteksi dari data. Tidak tertulis di
+--  dokumentasi Shopee, padahal menentukan apakah sapuan yang terpotong
+--  kehilangan ulasan lama atau justru ulasan terbaru.
+--  Siapa yang membalas dari NSC. Kosong berarti balasannya ditulis di
+--  Seller Centre (atau sebelum fitur balas ada). ALTER, bukan kolom di
+--  CREATE di atas, supaya database yang sudah telanjur punya tabel ulasan
+--  ikut mendapat kolomnya.
+ALTER TABLE ulasan ADD COLUMN IF NOT EXISTS balasan_oleh TEXT;
+
+CREATE TABLE IF NOT EXISTS ulasan_sapuan (
+  shop_id    BIGINT  NOT NULL REFERENCES shops(shop_id) ON DELETE CASCADE,
+  item_id    BIGINT  NOT NULL DEFAULT 0,
+  last_run   TIMESTAMPTZ,
+  ketemu     INTEGER NOT NULL DEFAULT 0,
+  halaman    INTEGER NOT NULL DEFAULT 0,
+  terpotong  BOOLEAN NOT NULL DEFAULT false,
+  urutan     TEXT,
+  last_note  TEXT,
+  galat      TEXT,
+  PRIMARY KEY (shop_id, item_id)
+);
+
+-- ═══════════════════════════════════════════════════════════════════
+--  Halaman Iklan (24 Nov 2026)
+-- ═══════════════════════════════════════════════════════════════════
+--  ad_spend selama ini hanya menyimpan biaya dan omzet. Halaman Iklan
+--  butuh tayangan, klik, dan pesanan — semuanya sudah dikirim
+--  get_all_cpc_ads_daily_performance, hanya tidak pernah disimpan.
+--
+--  Kolom baru SENGAJA boleh NULL. NULL berarti "hari ini ditarik sebelum
+--  kode menyimpan rinciannya", bukan nol tayangan. Halaman memakainya untuk
+--  bilang terus terang berapa hari yang rinciannya belum ada, alih-alih
+--  menampilkan CTR 0% yang terlihat seperti fakta.
+ALTER TABLE ad_spend ADD COLUMN IF NOT EXISTS impression BIGINT;
+ALTER TABLE ad_spend ADD COLUMN IF NOT EXISTS clicks     BIGINT;
+ALTER TABLE ad_spend ADD COLUMN IF NOT EXISTS pesanan    INTEGER;   -- broad_order
+ALTER TABLE ad_spend ADD COLUMN IF NOT EXISTS terjual    INTEGER;   -- broad_item_sold
+
+ALTER TABLE ad_spend_item ADD COLUMN IF NOT EXISTS pesanan INTEGER NOT NULL DEFAULT 0;
+
+--  Performa iklan PER JAM, tingkat toko. Sumber:
+--  get_all_cpc_ads_hourly_performance (satu tanggal per panggilan).
+--  day + jam adalah jam dinding WIB seperti yang dikirim Shopee.
+CREATE TABLE IF NOT EXISTS ad_spend_jam (
+  shop_id    BIGINT   NOT NULL REFERENCES shops(shop_id) ON DELETE CASCADE,
+  day        DATE     NOT NULL,
+  jam        SMALLINT NOT NULL,
+  expense    NUMERIC(14,2) NOT NULL DEFAULT 0,
+  gmv        NUMERIC(14,2) NOT NULL DEFAULT 0,
+  impression BIGINT   NOT NULL DEFAULT 0,
+  clicks     BIGINT   NOT NULL DEFAULT 0,
+  pesanan    INTEGER  NOT NULL DEFAULT 0,
+  terjual    INTEGER  NOT NULL DEFAULT 0,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (shop_id, day, jam)
+);
+
+--  Daftar campaign. jenis memakai istilah Seller Centre, bukan istilah API:
+--    individu = "Iklan Individual & Grup Iklan" (API menyebutnya manual)
+--    otomatis = "Iklan Produk Otomatis"         (API: gms)
+--  Campaign otomatis tidak punya endpoint pengaturan, jadi nama, status,
+--  dan budgetnya kosong — yang ada hanya ID dan performanya.
+CREATE TABLE IF NOT EXISTS ad_campaign (
+  shop_id     BIGINT NOT NULL REFERENCES shops(shop_id) ON DELETE CASCADE,
+  campaign_id BIGINT NOT NULL,
+  jenis       TEXT   NOT NULL,
+  nama        TEXT,
+  status      TEXT,
+  budget      NUMERIC(14,2),
+  penempatan  TEXT,
+  bidding     TEXT,
+  item_id     BIGINT,
+  mulai       TIMESTAMPTZ,
+  selesai     TIMESTAMPTZ,
+  mentah      JSONB,
+  diperbarui  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (shop_id, campaign_id)
+);
+
+--  Performa harian per campaign. Untuk iklan individual angkanya sama
+--  dengan ad_spend_item (satu campaign satu produk), tapi disimpan sendiri
+--  karena beberapa campaign bisa mengiklankan produk yang sama dan di
+--  ad_spend_item keduanya sudah melebur jadi satu baris.
+CREATE TABLE IF NOT EXISTS ad_spend_campaign (
+  shop_id     BIGINT NOT NULL REFERENCES shops(shop_id) ON DELETE CASCADE,
+  day         DATE   NOT NULL,
+  campaign_id BIGINT NOT NULL,
+  expense     NUMERIC(14,2) NOT NULL DEFAULT 0,
+  gmv         NUMERIC(14,2) NOT NULL DEFAULT 0,
+  impression  BIGINT  NOT NULL DEFAULT 0,
+  clicks      BIGINT  NOT NULL DEFAULT 0,
+  pesanan     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (shop_id, day, campaign_id)
+);
+CREATE INDEX IF NOT EXISTS ad_spend_campaign_hari ON ad_spend_campaign (shop_id, day);
+
+--  Kapan (toko, hari) terakhir ditarik per jam. Dicatat terpisah dari
+--  ad_spend_jam karena hari yang memang tanpa aktivitas iklan tidak
+--  menghasilkan baris apa pun di sana — tanpa catatan ini hari sepi akan
+--  ditarik ulang selamanya.
+CREATE TABLE IF NOT EXISTS ad_jam_tarik (
+  shop_id  BIGINT NOT NULL REFERENCES shops(shop_id) ON DELETE CASCADE,
+  day      DATE   NOT NULL,
+  last_run TIMESTAMPTZ NOT NULL DEFAULT now(),
+  jam      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (shop_id, day)
+);
+
+-- ── Target GMV bulanan (Dashboard, 30 Nov 2026) ──
+--  Satu baris per bulan (tanggal 1 WIB). Dipakai kotak "Laju Bulan Ini"
+--  untuk menghitung berapa yang harus dikejar per hari.
+CREATE TABLE IF NOT EXISTS target_gmv (
+  bulan  DATE PRIMARY KEY,
+  nilai  NUMERIC(16,2) NOT NULL CHECK (nilai > 0),
+  oleh   TEXT,
+  pada   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ── Tugas dari temuan (Insight, 30 Nov 2026) ──
+--  "+ Jadikan tugas" pada temuan Insight membuat satu baris di sini.
+--  `kunci` mencegah temuan yang sama dijadikan tugas dua kali selama
+--  tugas itu masih terbuka.
+CREATE TABLE IF NOT EXISTS tugas (
+  id            BIGSERIAL PRIMARY KEY,
+  judul         TEXT NOT NULL,
+  isi           TEXT,
+  sumber        TEXT NOT NULL DEFAULT 'insight',
+  kunci         TEXT,
+  dibuat_oleh   TEXT,
+  dibuat_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  selesai_oleh  TEXT,
+  selesai_at    TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tugas_kunci_terbuka ON tugas (kunci) WHERE selesai_at IS NULL;
+
+-- ── Tutup Buku laporan bulanan (30 Nov 2026) ──
+--  Saat buku ditutup, angka laporan disimpan sebagai potret beserta sidik
+--  data mentahnya. Halaman lalu menampilkan potret itu dan memperingatkan
+--  kalau data mentah berubah sesudahnya. Membuka kembali wajib beralasan
+--  dan tercatat di tutup_buku_log.
+CREATE TABLE IF NOT EXISTS tutup_buku (
+  bulan        DATE PRIMARY KEY,
+  potret       JSONB NOT NULL,
+  sidik        TEXT NOT NULL,
+  skor         INTEGER,
+  ditutup_oleh TEXT,
+  ditutup_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS tutup_buku_log (
+  id      BIGSERIAL PRIMARY KEY,
+  bulan   DATE NOT NULL,
+  aksi    TEXT NOT NULL CHECK (aksi IN ('tutup','buka')),
+  oleh    TEXT,
+  alasan  TEXT,
+  pada    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_tutup_buku_log ON tutup_buku_log (bulan, pada DESC);
+
+-- ── Tugas Tim: PIC, tenggat, status, target (1 Des 2026) ──
+--  SELURUH-FITUR.md bagian 5: cukup yang kecil di tabel tugas yang sudah ada.
+ALTER TABLE tugas ADD COLUMN IF NOT EXISTS pic     TEXT;
+ALTER TABLE tugas ADD COLUMN IF NOT EXISTS tenggat DATE;
+ALTER TABLE tugas ADD COLUMN IF NOT EXISTS status  TEXT NOT NULL DEFAULT 'belum';
+ALTER TABLE tugas ADD COLUMN IF NOT EXISTS target  TEXT;
+CREATE INDEX IF NOT EXISTS idx_tugas_terbuka ON tugas (tenggat NULLS LAST) WHERE selesai_at IS NULL;
+
+-- ── Pemasukan di luar marketplace (1 Des 2026) ──
+--  Masuk ke Arus Kas dan Laporan Bulanan. Kategori dibatasi supaya bisa
+--  dipetakan ke aktivitas arus kas (operasional / investasi / pendanaan).
+CREATE TABLE IF NOT EXISTS pemasukan (
+  id        BIGSERIAL PRIMARY KEY,
+  tanggal   DATE NOT NULL,
+  kategori  TEXT NOT NULL CHECK (kategori IN ('Penjualan offline','Pendapatan lain','Penjualan aset','Pinjaman / modal masuk')),
+  nominal   NUMERIC(16,2) NOT NULL CHECK (nominal > 0),
+  sumber    TEXT,
+  catatan   TEXT,
+  oleh      TEXT,
+  dibuat_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_pemasukan_tanggal ON pemasukan (tanggal);
+
+-- ═══════════════════════════════════════════════════════════════════
+--  Chat pembeli (7 Des 2026)
+-- ═══════════════════════════════════════════════════════════════════
+--  Satu kotak masuk untuk semua marketplace. Kunci tiap tabel adalah
+--  (platform, shop_id TEXT): shops.shop_id BIGINT dan tiktok_shops.shop_id
+--  TEXT, jadi tabel chat sengaja tanpa foreign key dan join lewat view
+--  toko_semua, satu-satunya tempat cast ditulis.
+--  Dibuat hanya bila belum ada: membuat ulang tiap boot mengunci view ini
+--  selagi halaman Chat membacanya. Kalau definisinya diubah, tulis
+--  CREATE OR REPLACE VIEW terpisah dengan syarat kolom barunya belum ada.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_views WHERE schemaname = current_schema() AND viewname = 'toko_semua') THEN
+    CREATE VIEW toko_semua AS
+    SELECT 'shopee'::text AS platform, s.shop_id::text AS shop_id, s.shop_name AS nama, s.status
+      FROM shops s WHERE COALESCE(s.platform, 'shopee') = 'shopee'
+    UNION ALL
+    SELECT 'tiktok'::text, t.shop_id, t.shop_name, COALESCE(t.status, 'active')
+      FROM tiktok_shops t;
+  END IF;
+END $$;
+
+--  Username pembeli DISIMPAN tanpa batas waktu (keputusan Prima, sama dengan
+--  pesanan; HAPUS_USERNAME_90H tetap mati). pembeli_id = sidikPembeli() dari
+--  lib/pembeli.js, untuk menautkan ke riwayat pesanan.
+--
+--  menunggu_sejak = pesan pembeli tertua yang belum disusul balasan MANUSIA
+--  dari toko. Balasan otomatis Shopee (auto_reply, chatbot) tidak dihitung
+--  sebagai balasan. NULL = tidak sedang menunggu. Dihitung dari chat_pesan,
+--  jadi hanya terisi untuk percakapan yang pesannya sudah dimuat.
+CREATE TABLE IF NOT EXISTS chat_percakapan (
+  platform          TEXT NOT NULL,
+  shop_id           TEXT NOT NULL,
+  conversation_id   TEXT NOT NULL,
+  pembeli_user_id   TEXT,
+  pembeli_username  TEXT,
+  pembeli_avatar    TEXT,
+  pembeli_id        TEXT,
+  belum_dibaca      INTEGER NOT NULL DEFAULT 0,
+  disematkan        BOOLEAN NOT NULL DEFAULT false,
+  dibisukan         BOOLEAN NOT NULL DEFAULT false,
+  terakhir_id       TEXT,
+  terakhir_jenis    TEXT,
+  terakhir_teks     TEXT,
+  terakhir_dari_pembeli BOOLEAN,
+  terakhir_waktu    TIMESTAMPTZ,
+  terakhir_dibaca_id TEXT,
+  menunggu_sejak    TIMESTAMPTZ,
+  pesan_dimuat_id   TEXT,          -- terakhir_id saat pesan terakhir kali dimuat
+  pesan_tertua_habis BOOLEAN NOT NULL DEFAULT false,
+  diperbarui        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (platform, shop_id, conversation_id)
+);
+CREATE INDEX IF NOT EXISTS idx_chat_perc_toko    ON chat_percakapan (platform, shop_id);
+CREATE INDEX IF NOT EXISTS idx_chat_perc_waktu   ON chat_percakapan (terakhir_waktu DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_perc_tunggu  ON chat_percakapan (menunggu_sejak) WHERE menunggu_sejak IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_chat_perc_pembeli ON chat_percakapan (pembeli_id);
+
+--  Isi pesan (teks, isi, media) dikosongkan setelah 90 hari oleh
+--  bersihkanChat(); metadata tetap untuk hitungan waktu balas. Tidak ada
+--  kolom `mentah`: bentuknya sudah terbukti, dan `isi` hanya menyimpan
+--  content pesan untuk jenis yang belum punya kolom sendiri.
+CREATE TABLE IF NOT EXISTS chat_pesan (
+  platform        TEXT NOT NULL,
+  shop_id         TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  message_id      TEXT NOT NULL,
+  dari_pembeli    BOOLEAN NOT NULL,
+  jenis           TEXT,
+  status          TEXT,            -- user_chat / normal / auto_reply / offwork_autoreply / ...
+  sumber          TEXT,            -- android / new_webchat / server / crm / openapi / chatbot / ...
+  teks            TEXT,
+  media           JSONB,           -- { url, thumb, lebar, tinggi, video, durasi }
+  isi             JSONB,
+  order_sn        TEXT,
+  item_id         TEXT,
+  dibuat          TIMESTAMPTZ NOT NULL,
+  dikirim_oleh    TEXT,            -- pengguna NSC, hanya untuk balasan dari halaman Chat
+  isi_dibersihkan TIMESTAMPTZ,
+  PRIMARY KEY (platform, shop_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_chat_pesan_toko  ON chat_pesan (platform, shop_id);
+CREATE INDEX IF NOT EXISTS idx_chat_pesan_perc  ON chat_pesan (platform, shop_id, conversation_id, dibuat DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_pesan_waktu ON chat_pesan (dibuat);
+CREATE INDEX IF NOT EXISTS idx_chat_pesan_order ON chat_pesan (order_sn) WHERE order_sn IS NOT NULL;
+
+--  Satu baris per tekan tombol Kirim. `kunci` dibuat browser; indeks unik
+--  menolak kiriman kedua dengan kunci yang sama SEBELUM Shopee dipanggil.
+--    proses      : kunci tercatat, Shopee sedang dipanggil
+--    terkirim    : Shopee membalas sukses
+--    gagal       : Shopee membalas error; CS boleh kirim ulang dengan kunci baru
+--    belum_pasti : timeout / tanpa jawaban; TIDAK dikirim ulang otomatis,
+--                  dicocokkan dengan get_message saat percakapan dimuat lagi
+CREATE TABLE IF NOT EXISTS chat_kirim (
+  kunci           TEXT PRIMARY KEY,
+  platform        TEXT NOT NULL,
+  shop_id         TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  jenis           TEXT NOT NULL,
+  teks            TEXT,
+  gambar_url      TEXT,
+  status          TEXT NOT NULL CHECK (status IN ('proses','terkirim','gagal','belum_pasti')),
+  message_id      TEXT,
+  galat           TEXT,
+  respons         JSONB,
+  oleh            TEXT,
+  dibuat          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  selesai         TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_chat_kirim_toko ON chat_kirim (platform, shop_id);
+CREATE INDEX IF NOT EXISTS idx_chat_kirim_perc ON chat_kirim (platform, shop_id, conversation_id, dibuat DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_kirim_status ON chat_kirim (status) WHERE status IN ('proses','belum_pasti');
+
+--  Posisi sinkron daftar percakapan per toko.
+CREATE TABLE IF NOT EXISTS chat_sinkron (
+  platform     TEXT NOT NULL,
+  shop_id      TEXT NOT NULL,
+  last_run     TIMESTAMPTZ,
+  belum_dibaca INTEGER,
+  galat        TEXT,
+  PRIMARY KEY (platform, shop_id)
+);
+-- Kapan webchat_push terakhir memicu tarikan untuk toko ini.
+ALTER TABLE chat_sinkron ADD COLUMN IF NOT EXISTS push_terakhir TIMESTAMPTZ;
+
+-- Template balasan chat. shop_id NULL = berlaku di semua toko. Template hanya
+-- mengisi kotak balas; pesan tetap terkirim saat CS menekan Kirim.
+CREATE TABLE IF NOT EXISTS chat_template (
+  id          BIGSERIAL PRIMARY KEY,
+  platform    TEXT NOT NULL DEFAULT 'shopee',
+  shop_id     TEXT,
+  judul       TEXT NOT NULL,
+  isi         TEXT NOT NULL,
+  dibuat_oleh TEXT,
+  diubah_oleh TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_template_judul ON chat_template (platform, COALESCE(shop_id, ''), lower(judul));
+CREATE INDEX IF NOT EXISTS idx_chat_template_toko ON chat_template (platform, shop_id);
+
+-- Kartu produk dan kartu pesanan yang dikirim dari halaman Chat.
+ALTER TABLE chat_kirim ADD COLUMN IF NOT EXISTS item_id TEXT;
+ALTER TABLE chat_kirim ADD COLUMN IF NOT EXISTS order_sn TEXT;
+
+-- Pesan yang dikutip pembeli (quoted_msg.message_id dari get_message).
+ALTER TABLE chat_pesan ADD COLUMN IF NOT EXISTS kutip_id TEXT;
+
+-- Label percakapan buatan tim (seperti daftar di aplikasi chat), berlaku untuk semua toko.
+CREATE TABLE IF NOT EXISTS chat_label (
+  id        BIGSERIAL PRIMARY KEY,
+  platform  TEXT NOT NULL,
+  nama      TEXT NOT NULL,
+  warna     TEXT NOT NULL,
+  dibuat    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_label_nama ON chat_label (platform, lower(nama));
+CREATE TABLE IF NOT EXISTS chat_label_percakapan (
+  platform        TEXT NOT NULL,
+  shop_id         TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  label_id        BIGINT NOT NULL REFERENCES chat_label(id) ON DELETE CASCADE,
+  oleh            TEXT,
+  dibuat          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (platform, shop_id, conversation_id, label_id)
+);
+CREATE INDEX IF NOT EXISTS idx_chat_label_pc_label ON chat_label_percakapan (label_id);
+
+-- ── Sinkron hemat (Des 2026) ──
+-- Sidik isi pesanan dari Shopee pada sinkron terakhir. Kalau sidik balasan
+-- baru sama persis, baris pesanan dan order_items TIDAK ditulis ulang.
+-- Sebelumnya tiap putaran 5 menit menulis ulang SEMUA pesanan yang berubah
+-- dalam 3 hari terakhir (upsert + hapus/isi ulang order_items), siang-malam,
+-- walau tidak ada satu pun yang berubah — sekitar 90 GB/minggu trafik ke DB.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS sinkron_sidik TEXT;
+-- Dipakai tautkanOtomatis versi ringan (hanya pesanan yang baru berubah).
+CREATE INDEX IF NOT EXISTS idx_orders_updated ON orders (updated_at DESC);
+
+-- ── Notifikasi chat (Web Push) ──
+-- Kunci VAPID dibuat otomatis sekali; VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY di env menimpanya.
+CREATE TABLE IF NOT EXISTS push_vapid (
+  id      SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  publik  TEXT NOT NULL,
+  privat  TEXT NOT NULL,
+  dibuat  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Satu baris per browser/perangkat. Endpoint yang ditolak layanan push (404/410) dihapus.
+CREATE TABLE IF NOT EXISTS push_langganan (
+  endpoint       TEXT PRIMARY KEY,
+  p256dh         TEXT NOT NULL,
+  auth           TEXT NOT NULL,
+  pengguna_id    BIGINT NOT NULL,
+  nama           TEXT,
+  perangkat      TEXT,
+  dibuat         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  terakhir_kirim TIMESTAMPTZ,
+  gagal          INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_push_langganan_pengguna ON push_langganan (pengguna_id);
+
+-- ══════════════════════════════════════════════════════════════════════
+--  TIKTOK ADS — Marketing API, biaya GMV Max otomatis (16 Des 2026)
+--
+--  Aplikasi TikTok API for Business TERPISAH dari TikTok Shop: tokennya
+--  tidak disimpan di tiktok_shops maupun shops. Token Marketing API
+--  berjangka panjang (tidak kedaluwarsa kecuali dicabut). RAHASIA: kolom
+--  access_token tidak boleh dibaca ke log atau ke layar. Integrasi ini
+--  HANYA BACA (lihat JALUR_IZIN di lib/tiktok-ads-murni.js).
+CREATE TABLE IF NOT EXISTS tiktok_ads_auth (
+  id              BIGSERIAL PRIMARY KEY,
+  access_token    TEXT NOT NULL,
+  scope           JSONB,
+  advertiser_ids  JSONB,
+  terhubung_oleh  TEXT,
+  terhubung_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  aktif           BOOLEAN NOT NULL DEFAULT true,
+  galat_terakhir  TEXT,
+  diubah_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Akun iklan yang diizinkan; auth_id = token terbaru yang bisa mengaksesnya.
+CREATE TABLE IF NOT EXISTS tiktok_ads_advertisers (
+  advertiser_id   TEXT PRIMARY KEY,
+  advertiser_name TEXT,
+  auth_id         BIGINT REFERENCES tiktok_ads_auth(id) ON DELETE SET NULL,
+  mata_uang       TEXT,
+  zona_waktu      TEXT,
+  aktif           BOOLEAN NOT NULL DEFAULT true,
+  diubah_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Toko GMV Max per akun iklan (dari /gmv_max/store/list/) dan pemetaannya
+-- ke toko NSC (tiktok_shops.shop_id). Hanya baris ber-shop_id yang disinkron.
+CREATE TABLE IF NOT EXISTS tiktok_ads_peta (
+  advertiser_id   TEXT NOT NULL,
+  store_id        TEXT NOT NULL,
+  store_name      TEXT,
+  gmv_max_tersedia BOOLEAN,
+  shop_id         TEXT,
+  dipetakan_at    TIMESTAMPTZ,
+  diubah_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (advertiser_id, store_id)
+);
+
+-- Angka harian mentah per akun iklan + toko GMV Max (hari = tanggal laporan TikTok).
+CREATE TABLE IF NOT EXISTS tiktok_ads_harian (
+  advertiser_id   TEXT NOT NULL,
+  store_id        TEXT NOT NULL,
+  day             DATE NOT NULL,
+  cost            NUMERIC(18,2) NOT NULL DEFAULT 0,
+  net_cost        NUMERIC(18,2),
+  gross_revenue   NUMERIC(18,2),
+  orders          INTEGER,
+  roi             NUMERIC(12,4),
+  ditarik_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (advertiser_id, store_id, day)
+);
+
+-- tiktok_ad_spend kini punya dua sumber. Satu baris per toko per hari tetap
+-- dipertahankan (semua laporan membaca kolom biaya):
+--   sumber='api'    → biaya = angka API; input manual hari itu (kalau ada)
+--                     disimpan di biaya_manual dan TIDAK hilang.
+--   sumber='manual' → biaya = biaya_manual = angka yang diketik.
+ALTER TABLE tiktok_ad_spend ADD COLUMN IF NOT EXISTS sumber TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE tiktok_ad_spend ADD COLUMN IF NOT EXISTS biaya_manual NUMERIC(18,2);
+ALTER TABLE tiktok_ad_spend ADD COLUMN IF NOT EXISTS api_ditarik_at TIMESTAMPTZ;
+UPDATE tiktok_ad_spend SET biaya_manual = biaya WHERE sumber = 'manual' AND biaya_manual IS NULL;
+
+-- ── Chat pembeli TikTok Shop (Des 2026) ──
+-- Memakai tabel chat yang sama dengan platform = 'tiktok' (lihat lib/tiktok-chat.js).
+-- bisa_kirim = can_send_message dari Get Conversations (NULL untuk Shopee).
+-- pesan_token_lama = next_page_token Get Conversation Messages untuk "Muat pesan lebih lama";
+-- TikTok berhalaman lewat token, bukan offset message_id seperti Shopee.
+ALTER TABLE chat_percakapan ADD COLUMN IF NOT EXISTS bisa_kirim BOOLEAN;
+ALTER TABLE chat_percakapan ADD COLUMN IF NOT EXISTS pesan_token_lama TEXT;
+-- Webhook TikTok dikirim ulang bila tak dijawab; tts_notification_id mencegah diproses dua kali.
+-- Hanya ID dan waktu, tanpa isi pesan; dibuang setelah 7 hari oleh bersihkanChat().
+CREATE TABLE IF NOT EXISTS tiktok_webhook_terima (
+  notification_id TEXT PRIMARY KEY,
+  tipe            INTEGER,
+  shop_id         TEXT,
+  diterima        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_tiktok_webhook_waktu ON tiktok_webhook_terima (diterima);
+
+-- Riwayat perjalanan paket TikTok (Get Order Tracking), dimuat saat Rincian dibuka di Chat.
+ALTER TABLE tiktok_orders ADD COLUMN IF NOT EXISTS tracking_info JSONB;
+ALTER TABLE tiktok_orders ADD COLUMN IF NOT EXISTS tracking_at   TIMESTAMPTZ;
+
+-- ── Status pesanan yang tertinggal di TO_RETURN (Des 2026) ──
+-- Pembatalan retur tidak menggeser update_time pesanan, jadi sinkron rutin
+-- tidak menangkap pesanan yang kembali COMPLETED. lib/retur.js
+-- selarasStatusRetur menarik ulang detailnya; kolom ini mencatat kapan
+-- terakhir dicek supaya tidak ditarik tiap putaran.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS retur_cek_at TIMESTAMPTZ;

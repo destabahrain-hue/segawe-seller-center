@@ -8,12 +8,12 @@
 // locale, shop_region), jadi urutannya memang harus: tukar token dulu, baru
 // tanya /authorization/202309/shops siapa pemiliknya.
 //
-// Alamat ini HARUS sama persis dengan Redirect URL di Partner Center.
-// Domain PT Segawe Jaya Mulia:
+// Alamat ini HARUS sama persis dengan Redirect URL di Partner Center:
 // https://segawe-seller-center-production.up.railway.app/api/tiktok/callback
 // JANGAN pakai domain Numedix — app TikTok Shop-nya beda.
 
 import { tukarKode, daftarToko, simpanToko } from '@/lib/tiktok';
+import { izinChatDari } from '@/lib/tiktok-otorisasi';
 import { ensureSchema } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -58,13 +58,25 @@ function halaman({ judul, pesan, warna, baris }) {
   <table>${isi}</table>
   <div class="catatan">Toko yang berhasil terhubung tersimpan otomatis. Kalau gagal,
   ulangi dari authorization link — <b>code hanya berlaku sekali dan berumur pendek</b>.</div>
+  <p style="margin:16px 0 0"><a href="/tiktok">Kembali ke halaman TikTok Shop</a></p>
 </div></body></html>`;
 }
 
 export async function GET(req) {
   const url = new URL(req.url);
   const p = Object.fromEntries(url.searchParams.entries());
-  const code = p.code || p.auth_code || '';
+  // Dokumen: kalau penjual menolak, TikTok tetap kembali ke sini dengan
+  // code=null&error=auth_denied.
+  const code = p.code === 'null' ? '' : (p.code || p.auth_code || '');
+
+  if (!code && p.error) {
+    return new Response(halaman({
+      judul: 'Otorisasi TikTok dibatalkan',
+      pesan: 'Penjual tidak menyetujui izinnya, jadi token toko tidak berubah. Ulangi dari tombol Otorisasi ulang toko TikTok.',
+      warna: '#b45309',
+      baris: [['error', p.error]],
+    }), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
 
   if (!code) {
     return new Response(halaman({
@@ -80,6 +92,7 @@ export async function GET(req) {
     const token = await tukarKode(code);
     const toko = await daftarToko(token.access_token);
     const n = await simpanToko(token, toko);
+    const izin = izinChatDari(token);
 
     return new Response(halaman({
       judul: n ? `${n} toko TikTok terhubung` : 'Token didapat, tapi tidak ada toko',
@@ -91,6 +104,8 @@ export async function GET(req) {
         ['Penjual', token.seller_name || '—'],
         ['Toko', toko.map((t) => `${t.name} (${t.id})`).join(', ') || '—'],
         ['Region', toko.map((t) => t.region).join(', ') || p.shop_region || '—'],
+        ['Izin chat (Customer Service)', izin.chat === null ? 'tidak dilaporkan TikTok'
+          : izin.chat ? 'ikut' : 'BELUM ikut — tunggu review TikTok selesai, lalu otorisasi ulang'],
         ['Token berlaku sampai', token.access_token_expire_in
           ? new Date(Number(token.access_token_expire_in) * 1000).toLocaleString('id-ID') : '—'],
         ['Refresh sampai', token.refresh_token_expire_in

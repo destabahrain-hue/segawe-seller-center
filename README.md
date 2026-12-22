@@ -43,6 +43,15 @@ Salin dari `.env.example`. Yang wajib:
 | `APP_SESSION_TOKEN` | teks acak panjang |
 | `CRON_SECRET` | teks acak panjang lain |
 
+Opsional, hanya kalau fiturnya dipakai:
+
+| Variabel | Untuk |
+|---|---|
+| `TIKTOK_AUTH_LINK` atau `TIKTOK_SERVICE_ID` | tombol Hubungkan toko TikTok (app TikTok Shop milik Segawe) |
+| `TIKTOK_ADS_APP_ID`, `TIKTOK_ADS_SECRET` | biaya GMV Max otomatis. Redirect URL: `APP_URL` + `/api/tiktok-ads/callback` |
+| `SHOPEE_PUSH_KEY` | chat Shopee masuk seketika; tanpa ini chat ditarik berkala |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | notifikasi browser; kalau kosong dibuat otomatis |
+
 `APP_URL` **harus** alamat publik. Jangan localhost — `request.url` di Railway
 berisi `localhost:8080` dan membuat redirect OAuth gagal.
 
