@@ -1,0 +1,274 @@
+# v2.sellerchat.get_message
+
+Sumber: open.shopee.com/documents/v2/v2.sellerchat.get_message (diambil 2026-12-06)
+
+- Method: POST
+- Path: `/api/v2/sellerchat/get_message`
+- Izin app: Seller In House System, Customer Service
+- rate_limit di dokumentasi: [0, 0, 0]
+
+## Deskripsi
+To get messages history for a specific conversation, which can display the messages detail from sender and receiver.
+
+## Parameter request
+- `offset` (string, opsional) — should use message_id the location flag to begin get messages from a conversation, can only get the older messages; if don't input any data, the default value is 0 and will get the all history messages from the conversation.
+- `page_size` (int32, opsional) — integer. limit, default is 25, maximum is 60
+- `conversation_id` (int64, wajib) — the specific conversation needed to request [contoh: 948255757271305]
+- `message_id_list` (int64[], opsional) — the message needed to request [contoh: [4224948255757271305, 4224948255757271309]]
+- `business_type` (int32, opsional) — If this parameter is not passed, the default value is 0 0 is for seller buyer chat 11 is for seller affiliate chat [contoh: 0]
+
+## Parameter response
+- `error` (string) — Indicate error type if hit error. Empty if no error happened.
+- `message` (string) — Indicate error details if hit error. Empty if no error happened.
+- `request_id` (string) — The identifier for an API request for error tracking.
+- `response` (object) — Detail informations you are querying.
+  - `messages` (object[]) — Message detail.
+    - `message_id` (string) — Unique ID of the message.
+    - `message_type` (string) — The type of message. You can check more detail from this FAQ: https://open.shopee.com/faq/65
+    - `from_id` (int64) — The sender of the message, returns the user id of Shopee.
+    - `from_shop_id` (int32) — The sender of the message, returns the shop id of Shopee.
+    - `to_id` (int32) — The recipient of the message, returns the user id of Shopee.
+    - `to_shop_id` (int32) — The recipient of the message, returns the shop id of Shopee.
+    - `conversation_id` (string) — Unique ID of the conversation.
+    - `created_timestamp` (timestamp) — The time the conversation was created.
+    - `region` (string) — The region which the recipient is sending the message to.
+    - `status` (string) — The message status, the possible values are: normal; auto_reply; blocked; user_chat; web_chat; censored_whitelist; censored_blacklist; offwork_autoreply
+    - `source` (string) — From which side the message is sent, can be"old_webchat"; "new_webchat"; "ios"; "android"; "push"; "crm"; "mini_webchat"; "pc_mall_minichat"; "mweb"; "openapi"; "chatbot"; "proactive_update"
+    - `content` (object) — The specific message content in the conversation.
+      - `text` (string) — Returned when message type=text or faq_question or faq_liveagent or unknown or selected_option or image_with_text or faq_category_choice or faq_bot_request_text.
+      - `translation` (object) — Returned when message type=text.
+        - `text` (string) — translated text
+        - `source` (string) — Translation used shopee or google
+        - `target_language` (string) — target language of translation
+        - `source_language` (string) — source language of translation
+      - `mid` (object) — Returned when message type=text. Some languages have intermediate translation, first translated into English and then translated into the target language
+        - `text` (string) — Translated text.
+        - `source` (string) — Translation used shopee or google
+        - `target_language` (string) — target language of translation
+        - `source_language` (string) — source language of translation
+      - `url` (string) — Returned when message type=image or webview. the url of image
+      - `thumb_height` (int32) — Returned when message type=image or video or image_with_text. crop height of the image.
+      - `thumb_width` (int32) — Returned when message type=image or video or image_with_text. crop width of the image
+      - `file_server_id` (int32) — Returned when message type=image.
+      - `shop_id` (int32) — Returned when message type=offer or item or order or faq_question or faq_feedback or item_list or shop_category or voucher or shopping_cart or unrated_order_reminder or faq or faq_feedback_prompt or bundle_deal or flash_sale or add_on_deal or new_faq or faq_category_choice or faq_question_list or faq_type_choice or faq_category_list or rating_card.
+      - `offer_id` (int32) — Returned when message type=offer.
+      - `product_id` (int32) — Returned when message type=offer.
+      - `tax_value` (string) — Returned when message type=offer.
+      - `price_before_tax` (string) — Returned when message type=offer.
+      - `tax_applicable` (boolean) — Returned when message type=offer.
+      - `sticker_id` (string) — Returned when message type=sticker. The id of the chat emoji message.For the way to get the list of sticker_id with images please follow this FAQ https://open.shopee.com/faq/239
+      - `sticker_package_id` (string) — Returned when message type=sticker. The i'd of the package to which the chat emoji message belongs...
+      - `order_sn` (string) — Returned when message type=order. Shopee's unique identifier for an order.
+      - `item_id` (int64) — Returned when message type=item.Shopee's unique identifier for an item.
+      - `notification_for_sender` (string) — Returned when message type=notification.The content of the notification messages seen from the sender's perspective
+      - `notification_for_receiver` (string) — Returned when message type=notification.The content of the notification message from the receiver's perspective
+      - `notification_type` (string) — Returned when message type=notification.Type of notification message.The enumeration value is close or join or move orauto_close.
+      - `user_id` (int64) — Returned when message type=faq_question or unrated_order_reminder or faq or faq_feedback_prompt or new_faq or faq_category_choice or faq_question_list or or faq_type_choice or faq_category_list.
+      - `faq_id` (int64) — Returned when message type=faq_question or faq or faq_feedback_prompt or new_faq or faq_category_choice or faq_question_list or or faq_type_choice or faq_category_list. Tag a group of Message Assistant Q&A.
+      - `question_id` (int32) — Returned when message type=faq_question or faq_feedback_prompt.The id of the question in the group message helper
+      - `pass_through_data` (string) — Returned when message type=faq_question or faq_feedback or faq_liveagent or faq_feedback_prompt or faq_liveagent_prompt or faq_category_choice or faq_type_choice or faq_bot_request_text or faq_bot_request_order or faq_bot_response.
+      - `chat_product_infos` (object) — Returned when message type=item_list or shop_category.product information of shopee.
+        - `item_id` (int64) — Shopee's unique identifier for an item
+        - `shop_id` (int32) — Shopee's unique identifier for a shop.
+        - `name` (string) — item name
+        - `thumb_url` (string)
+        - `price` (string) — The original price of the item in the listing currency.
+        - `quantity` (int32) — the quantity of the item
+        - `snap_shop_id` (int32) — product snapshot id
+        - `model_name` (string) — Name of the model that belongs to the same item. A seller can offer models of the same item. For example, the seller could create a fixed-priced listing for a t-shirt design and offer the shirt in different colors and sizes. In this case, each color and size combination is a separate model. Each model can have a different quantity and price.
+        - `price_before_discount` (string) — price for fallbacking
+        - `status` (int32) — Enumerated type that defines the current status of the item. Applicable values: NORMAL, DELETED, BANNED and UNLIST etc.
+      - `collection_id` (int64) — Returned when message type=shop_category.
+      - `category_title` (string) — Returned when message type=shop_category.
+      - `category_image_url` (string) — Returned when message type=shop_category.
+      - `voucher_id` (string) — Returned when message type=voucher. The unique identifier of the voucher whose details are returned.
+      - `voucher_code` (string) — Returned when message type=voucher. Voucher Code
+      - `source` (string) — Returned when message type=voucher. The source of the message like new_webchat or ios or android or push or crm or mini_webchat or pc_mall_minichat or mweb or openapi or chatbot or proactive_update
+      - `feed_story_id` (string) — Returned when message type=feed_story.
+      - `creator_id` (int32) — Returned when message type=feed_story.
+      - `cart_items` (object) — Returned when message type=shopping_cart.
+        - `item_id` (int64) — Shopee's unique identifier for an item.
+        - `model_id` (int64) — Shopee's unique identifier for a model.
+        - `group_id` (int64)
+        - `quantity` (int32) — the quantity of the item
+      - `count` (int32) — Returned when message type=shopping_cart.
+      - `items` (int64) — Returned when message type=unrated_order_reminder. Item Id list
+      - `order_id` (int64) — Returned when message type=shopping_cart or unrated_order_reminder.
+      - `opening` (string) — Returned when message type=faq or new_faq. Chat assistant's greeting content
+      - `categories` (object[]) — Returned when message type=faq.
+        - `title` (string) — The title of a faq category.
+        - `questions` (object[]) — For each type of FAQ question, the user can add up to three FAQ questions, and when the user clicks, the preset FAQ answer can be returned
+          - `question_id` (int32) — Question Id
+          - `text` (string) — question content.
+      - `feedback_sent` (boolean) — Returned when message type=faq_feedback_prompt.
+      - `live_agent_text` (object[]) — Returned when message type=faq_liveagent_prompt. the content of the assistant-to-human message.
+        - `lang` (string) — Language
+        - `text` (string)
+      - `bundle_deal_id` (string) — Returned when message type=bundle_deal. Bundledeal ID
+      - `start_time` (timestamp) — Returned when message type=bundle_deal or flash_sale or add_on_deal.Promotion start time
+      - `end_time` (timestamp) — Returned when message type=bundle_deal or flash_sale or add_on_deal.Promotion end time.
+      - `name` (string) — Returned when message type=bundle_deal or flash_sale or add_on_deal. Promotion name.
+      - `type` (int32) — Returned when message type=bundle_deal or flash_sale or add_on_deal.
+      - `bundle_rule` (object) — Returned when message type=bundle_deal.
+        - `rule_type` (int32) — There are three rules for bundle deal.percentage off fixed amount off bundle price.
+        - `min_amount` (int32) — Quantity thresholds that meet the offer
+        - `discount_percentage` (int32) — Discounts on product promotions corresponds to percentage off
+        - `discount_value` (int32) — Discounted price corresponds to the fixed amount off
+        - `fix_price` (int32) — The discount amount corresponds to the bundle price
+      - `bundle_deal_item_list` (object[]) — Returned when message type=bundle_deal
+        - `item_id` (int64)
+        - `name` (string) — Item name
+        - `price` (string) — the current price of the item
+        - `stock` (int32) — Goods remaining in stock
+        - `image` (string) — image url
+        - `status` (int32) — the status of item. ItemStatusDelete ItemStatus = 0 ItemStatusNormal ItemStatus = 1 ItemStatusReviewing ItemStatus = 2 ItemStatusRanned ItemStatus = 3 ItemStatusInvalid ItemStatus = 4 ItemStatusInvalidHide ItemStatus = 5 ItemStatusOffensiveHide ItemStatus = 6 ItemStatusAuditing ItemStatus = 7 ItemStatusNormalUnlist ItemStatus = 8
+      - `video_url` (string) — Returned when message type=video. Vedio Url.
+      - `duration_seconds` (int32) — Returned when message type=video. video duration
+      - `flash_sale_id` (string) — Returned when message type=flash_sale.
+      - `min_price` (int32) — Returned when message type=flash_sale.
+      - `max_price` (int32) — Returned when message type=flash_sale.
+      - `shop_name` (string) — Returned when message type=flash_sale.
+      - `user_name` (string) — Returned when message type=flash_sale.
+      - `flash_sale_item` (object[]) — Returned when message type=flash_sale.
+        - `item_id` (int64) — ID of item.
+        - `name` (string) — the name of item
+        - `image` (string) — Image Url
+        - `price` (int32) — the current price of the item
+        - `stock` (int32) — stock
+        - `promotion_price` (int32) — Promotional price
+        - `raw_discount` (int32)
+        - `hidden_price_display` (string)
+        - `price_before_discount` (int32) — price before discount
+        - `field_future_int` (int32)
+        - `field_future_str` (string)
+        - `status` (int32)
+      - `title` (string) — Returned when message type=option_pack or image_with_text.
+      - `options` (object[]) — Returned when message type=option_pack.
+        - `text` (string) — chabot questions.
+        - `request_live_agent` (boolean) — whether to chat with live agent or not
+        - `payload` (string)
+        - `variant` (int32)
+      - `request_live_agent` (boolean) — Returned when message type=selected_option.
+      - `payload` (string) — Returned when message type=selected_option.
+      - `add_on_deal_id` (int64) — Returned when message type=add_on_deal.
+      - `add_on_deal_rule` (object) — Returned when message type=add_on_deal.
+        - `amount_spent` (int32)
+        - `free_item_num` (int32)
+      - `add_on_deal_item_list` (object[]) — Returned when message type=add_on_deal.
+        - `item_id` (int64)
+        - `name` (string)
+        - `image` (string)
+        - `price` (string)
+        - `stock` (int32)
+        - `price_before_discount` (string)
+        - `field_future_int` (int32)
+        - `field_future_str` (string)
+        - `status` (int32)
+      - `landing_page_url` (string) — Returned when message type=add_on_deal.
+      - `image_url` (string) — Returned when message type=image_with_text and sticker
+      - `caption` (string) — Returned when message type=image_with_text.
+      - `link_url` (string) — Returned when message type=image_with_text.
+      - `categories_two` (object[]) — the field name is categories which is the same as field below faq type. Returned when message type=new_faq or faq_category_list. For each FAQ type, the user can add up to three types of FAQ questions, which can be understood as a collection of related questions
+        - `title` (string) — The title of a faq Category.
+        - `category_id` (int64) — The Category Id of a faq Category.
+      - `other_faq_types` (object[]) — Returned when message type=new_faq. Other faq types like order or product or general faqs.
+        - `faq_type_choice_translation` (object[])
+          - `lang` (string) — Translate language.
+          - `text` (string) — The title of other faq types like General Related Questions or Product Related Questions or Order Related Questions translated to other language.
+        - `faq_type_id` (int32) — FAQ_TYPE_GENERAL = 1 FAQ_TYPE_ORDER = 2 FAQ_TYPE_PRODUCT = 3. There are currently three types of FAQs that can be set: general (general), order (order), product (commodity)
+      - `intents` (object[]) — Returned when message type=new_faq. The list of intents returned by Chatbot is displayed in the FAQ card. After the user clicks, the corresponding answer is returned by Chatbot, which can be understood as the FAQ question set by chatbot.
+        - `intent_id` (int32) — Hot question of chatbot ID
+        - `text` (string) — hot question text
+        - `pass_through_data` (string) — used for chatbot statistic, you don't need to deal with
+      - `category_id` (int64) — Returned when message type=faq_category_choice. For each FAQ type, the user can add up to three types of FAQ questions, which can be understood as a collection of related questions
+      - `questions` (object[]) — Returned when message type=faq_question_list. For each type of FAQ question, the user can add up to three FAQ questions, and when the user clicks, the preset FAQ answer can be returned.
+        - `user_id` (int64) — ID of the user
+        - `shop_id` (int32) — ID of the shop
+        - `faq_id` (int64) — Mark a type of FAQ. For each type of FAQ, users can add up to three types of FAQ questions, which can be understood as a collection of related questions
+        - `question_id` (int32) — Mark a FAQ question.For each type of FAQ question, the user can add up to three FAQ questions, and when the user clicks, the preset FAQ answer can be returned
+        - `text` (string) — Content of FAQ Question
+      - `fixed_title` (object[]) — Returned when message type=faq_question_list or faq_category_list.
+        - `lang` (string) — language
+        - `text` (string) — text
+      - `faq_type_id` (int32) — Returned when message type=faq_type_choice. FAQ_TYPE_GENERAL = 1 FAQ_TYPE_ORDER = 2 FAQ_TYPE_PRODUCT = 3.There are currently three types of FAQs that can be set: general (general), order (order), product (commodity)
+      - `faq_type_choice_translation` (object[]) — Returned when message type= faq_type_choice.
+        - `lang` (string) — language
+        - `text` (string) — text
+      - `card_id` (string) — Returned when message type= rating_card. Rating Card Id.
+      - `interaction_type` (int32) — Returned when message type=faq_bot_request_text or faq_bot_request_order or faq_bot_response. chatbot faq related. 1001: message api request, 1002: solution api request, 1003: feedback api request, 2001: user manually input
+      - `bot_data` (string) — Returned when message type=faq_bot_request_text or faq_bot_request_order or faq_bot_response. chatbot faq related fields
+      - `bot_order_info` (object) — Returned when message type=faq_bot_request_order. chatbot faq related fields
+        - `shop_id` (int32) — shopee shop id
+        - `order_id` (int64) — shopee internal id of the order
+        - `checkout_id` (int64) — shopee internal id of the checkout
+        - `order_sn` (string) — if applicable, represents the order serial number from which the message was sent
+        - `total_price` (int32) — the total price of order
+        - `currency` (string) — Return by default. The three-digit code representing the currency unit for which the order was paid.
+        - `order_status` (string) — Return by default. Enumerated type that defines the current status of the order.
+        - `item_image` (string[]) — item image url
+        - `list_type` (int32) — the status of the order. OrderListType_PAID OrderListType = 1 OrderListType_UNPAID OrderListType = 2 OrderListType_COMPLETED OrderListType = 3 OrderListType_CANCELLED OrderListType = 4 OrderListType_SHIPPED OrderListType = 5 OrderListType_ALL OrderListType = 6 OrderListType_TOSHIP OrderListType = 7 OrderListType_TORECEIVE OrderListType = 8 OrderListType_TOPAY OrderListType = 9 OrderListType_TOSHIP_UNPROCESSED OrderListType = 10 OrderListType_TOSHIP_PROCESSED OrderListType = 11 OrderListType_RETURN OrderListType = 12 OrderListType_GROUP_BUY_ALL OrderListType = 13 OrderListType_GROUP_BUY_ONGOING OrderListType = 14 OrderListType_GROUP_BUY_COMPLETED OrderListType = 15 OrderListType_GROUP_BUY_INVALID OrderListType = 16
+        - `has_request_refund` (boolean) — Whether to apply for a refund
+        - `buyer_pay_amount` (int32) — price for buyer
+        - `seller_estimated_escrow` (int32) — price for seller
+      - `preview_text` (string) — Returned when message type=faq_bot_response. For preview.
+      - `messages` (string[]) — The mesasgeid list included when message_type= "bundle message"
+      - `shop_chat_bot_replied` (boolean) — Used to determine if the bundle message is replied by Shopee chatbot, not include faq
+    - `message_option` (int32) — meaningless
+    - `source_content` (object) — additional details about the message's origin
+      - `order_sn` (string) — if applicable, represents the order serial number from which the message was sent
+      - `item_id` (int64) — if applicable, represents the ID of the product from which the message was sent
+    - `quoted_msg` (object) — the message quoted earlier in this conversation
+      - `message_id` (string) — additional details about the message's origin
+      - `message_type` (string) — the type of message, you can check all available value in the "data definition"
+      - `from_id` (int32) — shopee user id
+      - `from_shop_id` (int32) — shopee shop id
+      - `to_id` (int32) — shopee user id
+      - `to_shop_id` (int32) — shopee shop id
+      - `conversation_id` (string) — shopee conversation id
+      - `created_timestamp` (timestamp) — used to indicate the time point that it was created
+      - `region` (string) — the region which the recipient is sending the message to
+      - `status` (string) — normal; auto_reply; blocked; user_chat; web_chat; censored_whitelist; censored_blacklist; offwork_autoreply
+      - `source` (string) — "old_webchat"; "new_webchat"; "ios"; "android"; "push"; "crm"; "mini_webchat"; "pc_mall_minichat"; "mweb"; "openapi"; "chatbot"; "proactive_update"
+      - `content` (object) — the specific message content in the conversation. the same as messages[0].content.
+        - `text` (string) — text
+      - `message_option` (int) — meaningless
+      - `source_content` (object) — additional details about the message's origin
+        - `order_sn` (string) — if applicable, represents the order serial number from which the message was sent
+        - `item_id` (int64) — if applicable, represents the ID of the product from which the message was sent
+  - `page_result` (object) — the page related information for this response
+    - `next_offset` (string) — The oldest message id
+    - `page_size` (int32) — The number of message id counts
+
+## Contoh request
+(tidak ada)
+
+## Contoh response
+(tidak ada)
+
+## Error
+- `error_network` — Inner http call failed
+- `error_data` — parse data failed
+- `error_data` — data not exist
+- `error_param` — parameter invalid
+- `internal_server_error` — Server error from system. Please retry later.
+- `error_param` — The information you queried is not found.
+- `error_param` — Wrong parameters, detail: {msg}.
+- `error_server` — Something wrong. Please try later.
+- `error_shop` — shopid is invalid
+- `error_param` — request not from gateway
+- `not_open_market` — Market is not open.
+- `param_error` — Error or loss in request parameter.
+- `resource_not_found` — The request parameter could not be found.
+- `system_busy` — System is busy now. Please decrease the QPS then retry later.
+- `user_is_unauthorized` — Missing authorization information.
+
+## Update log
+- 2025-12-25: the format of "user_id" update to 'int64'
+- 2024-10-30: Add business_type to differentiate seller buyer chat and seller affiliate chat
+- 2024-06-21: add "messages" response parameter. Indicates mesasge id list included in bundle message
+- 2023-03-13: add get_message_list in request add video_url for video type message add image_url for sticker type message in response
+- 2022-11-11: update
+
+
+---
+

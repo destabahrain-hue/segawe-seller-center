@@ -16,8 +16,9 @@ export async function POST(req) {
     return NextResponse.json({ ok: false, error: 'shop_id dan hari wajib diisi' }, { status: 400 });
   }
   try {
-    await simpanIklanTiktok(b.shop_id, b.hari, b.biaya, b.catatan || null);
-    return NextResponse.json({ ok: true });
+    // sumber 'api' = hari itu sudah punya angka TikTok Ads; ketikan disimpan sebagai catatan.
+    const sumber = await simpanIklanTiktok(b.shop_id, b.hari, b.biaya, b.catatan || null);
+    return NextResponse.json({ ok: true, sumber });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e.message }, { status: 500 });
   }

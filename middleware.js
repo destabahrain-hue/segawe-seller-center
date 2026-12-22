@@ -16,7 +16,13 @@ import { NextResponse } from 'next/server';
  * ulang) di bawah /api/tiktok/callback/... — taruh di /api/tiktok/...
  * supaya tetap terlindungi sesi.
  */
-const BEBAS = ['/login', '/api/login', '/api/auth/callback', '/api/tiktok/callback', '/api/cron'];
+// /api/shopee/push: Live Push Shopee datang tanpa cookie; dijaga tanda tangan Authorization di rutenya.
+// /api/tiktok-ads/callback: TikTok Marketing API mengembalikan pengguna tanpa cookie sesi kita
+//   (state HMAC TIKTOK_ADS_SECRET). Rute TikTok Ads lain (otorisasi, diagnosa, tarik, peta) TETAP wajib login —
+//   jangan taruh rute lain di bawah .../callback/ (pemeriksaan memakai startsWith(p + '/')).
+// /api/tiktok/webhook: webhook TikTok Shop (chat NEW_MESSAGE/NEW_CONVERSATION) datang tanpa cookie; dijaga
+//   tanda tangan Authorization (HMAC app_key + body) di rutenya. Sengaja BUKAN di bawah /api/tiktok/callback.
+const BEBAS = ['/login', '/api/login', '/api/auth/callback', '/api/tiktok/callback', '/api/tiktok-ads/callback', '/api/cron', '/api/shopee/push', '/api/tiktok/webhook'];
 
 /**
  * Middleware berjalan di edge runtime: tidak bisa menyentuh Postgres.
@@ -63,8 +69,57 @@ function boleh(tiket, path) {
 
 const IKON = new Set(['/favicon.ico', '/icon.png', '/apple-icon.png']);
 
+/**
+ * ── Penahan pemindai ──
+ *
+ * Des 2026: pemindai otomatis ("InfraSec Scanner", "Nuclei") dari beberapa
+ * IP Google Cloud menembak /login ±144 ribu kali seminggu lewat domain
+ * Railway lama. Tiap tembakan dibalas halaman login ±12 KB — sekitar 1,6 GB
+ * egress publik per minggu, dua pertiga dari seluruh respons NSC.
+ *
+ * 1. User agent pemindai yang menyebut dirinya sendiri → 403, tanpa isi.
+ * 2. /login hanya untuk GET/HEAD. Form login mengirim ke /api/login, jadi
+ *    POST/PUT/DELETE ke /login tidak pernah berasal dari pengguna sungguhan.
+ * 3. /login dibatasi per IP: lebih dari BATAS_LOGIN kali dalam 10 menit
+ *    → 429 tanpa isi. Orang yang membuka halaman login tidak akan mendekati
+ *    angka itu; penghitungnya per proses dan hilang saat deploy ulang.
+ */
+const UA_PEMINDAI = /InfraSec Scanner|Nuclei|sqlmap|nikto|zgrab|masscan|wpscan|dirbuster|gobuster|ffuf/i;
+const JENDELA_MS = 10 * 60 * 1000;
+const BATAS_LOGIN = 200;   // longgar: satu kantor bisa berbagi IP, dan sesi kedaluwarsa ikut dialihkan ke /login
+const hitungLogin = new Map();   // ip → { awal, n }
+
+function ipDari(req) {
+  const xf = req.headers.get('x-forwarded-for') || '';
+  return (xf.split(',')[0] || req.headers.get('x-real-ip') || '').trim() || 'tanpa-ip';
+}
+
+function terlaluSering(ip) {
+  const kini = Date.now();
+  if (hitungLogin.size > 5000) {         // jangan sampai peta membengkak
+    for (const [k, v] of hitungLogin) if (kini - v.awal > JENDELA_MS) hitungLogin.delete(k);
+  }
+  const c = hitungLogin.get(ip);
+  if (!c || kini - c.awal > JENDELA_MS) { hitungLogin.set(ip, { awal: kini, n: 1 }); return false; }
+  c.n++;
+  return c.n > BATAS_LOGIN;
+}
+
 export async function middleware(req) {
   const { pathname } = req.nextUrl;
+
+  if (UA_PEMINDAI.test(req.headers.get('user-agent') || '')) {
+    return new NextResponse(null, { status: 403 });
+  }
+  if (pathname === '/login') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return new NextResponse(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    }
+    if (terlaluSering(ipDari(req))) {
+      return new NextResponse(null, { status: 429, headers: { 'Retry-After': '600' } });
+    }
+  }
+
   if (BEBAS.some((p) => pathname === p || pathname.startsWith(p + '/'))) return NextResponse.next();
   // Ketiga berkas ikon dilewatkan tanpa memeriksa sesi. Matcher di bawah
   // sudah mengecualikannya, tapi pemeriksaan di sini jadi jaring kedua —

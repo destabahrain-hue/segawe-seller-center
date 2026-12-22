@@ -19,8 +19,7 @@ export default async function Toko({ searchParams }) {
   const hasil = searchParams?.hasil;
 
   return (
-    <Shell judul="Toko Terhubung" rute="/toko"
-           kanan={<a className="btn btn-sm" href="/tiktok">TikTok Shop</a>}>
+    <Shell judul="Toko Terhubung" rute="/toko">
       {hasil === 'berhasil' && (
         <Catatan>Toko <b>{searchParams.shop}</b> berhasil dihubungkan. Tekan <b>Sinkron sekarang</b> untuk menarik pesanannya.</Catatan>
       )}
@@ -75,14 +74,8 @@ export default async function Toko({ searchParams }) {
 
         <a className="shop add" href="/api/auth/shopee">
           <IPlus width={22} height={22} />
-          <span style={{ fontWeight: 600, fontSize: 13 }}>Hubungkan toko Shopee</span>
+          <span style={{ fontWeight: 600, fontSize: 13 }}>Hubungkan toko</span>
           <span style={{ fontSize: 12 }}>Lewat izin resmi Shopee</span>
-        </a>
-
-        <a className="shop add" href="/api/tiktok/hubungkan">
-          <IPlus width={22} height={22} />
-          <span style={{ fontWeight: 600, fontSize: 13 }}>Hubungkan toko TikTok</span>
-          <span style={{ fontSize: 12 }}>Lewat izin resmi TikTok Shop</span>
         </a>
       </div>
 

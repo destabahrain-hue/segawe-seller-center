@@ -135,9 +135,22 @@ export default async function Produk({ searchParams }) {
                   </td>
                   <td>{p.shop_name || `Toko ${p.shop_id}`}</td>
                   <td className="mono">{p.item_sku || <span className="t-mute">—</span>}</td>
-                  <td>{p.master_code
-                    ? <span className="badge b-info">{p.master_code}</span>
-                    : <span className="badge b-warn">belum tertaut</span>}</td>
+                  <td>
+                    {(() => {
+                      // Dihitung dari semua kode SKU produk ini, bukan satu varian saja.
+                      const total = Number(p.sku_total) || 0;
+                      const taut = Number(p.sku_taut) || 0;
+                      if (!total) return <span className="badge b-warn">tanpa SKU</span>;
+                      if (!taut) return <span className="badge b-warn">belum tertaut</span>;
+                      if (taut < total) return <span className="badge b-warn">{taut}/{total} SKU tertaut</span>;
+                      return Number(p.master_n) === 1
+                        ? <span className="badge b-info">{p.master_code}</span>
+                        : <span className="badge b-info">{taut}/{total} SKU tertaut</span>;
+                    })()}
+                    {Number(p.tanpa_sku) > 0 && Number(p.sku_total) > 0 && (
+                      <div className="st">{num(p.tanpa_sku)} varian tanpa SKU</div>
+                    )}
+                  </td>
                   <td className="t-num">{num(p.varian || 0)}</td>
                   {uang && (
                     <td className="t-num t-strong">

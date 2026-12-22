@@ -8,6 +8,10 @@ import { rentang, sebelumnya } from '@/lib/rentang';
 import { one } from '@/lib/db';
 import { ringkasIklan } from '@/lib/iklan';
 import { rp, num, pct } from '@/lib/fmt';
+import { q } from '@/lib/db';
+import { tugasTerbuka } from '../Analitik';
+import AnalitikToko from './AnalitikToko';
+import { barisAnalitik, bacaKendali } from '@/lib/analitik';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +19,11 @@ export default async function LaporanToko({ searchParams }) {
   await ensureSchema();
   const kode = searchParams?.r || 'kemarin';
   const r = rentang(kode, searchParams?.dari || null, searchParams?.sampai || null);
+  // Blok per toko memakai periode yang sama; kueri besarnya dijalankan berurutan.
+  const ka = bacaKendali({ ...searchParams, r: kode }, kode);
+  const rowsToko = await barisAnalitik({ ...ka.r });
+  const rowsTokoLalu = await barisAnalitik({ ...ka.cmp });
+  const terbuka = await tugasTerbuka(q);
   const [kini, lalu, seri, iklan, jangkauan] = await Promise.all([
     ringkasanGabung(r), ringkasanGabung(sebelumnya(r)), deretGabung(r),
     ringkasIklan().catch(() => null),
@@ -57,6 +66,12 @@ export default async function LaporanToko({ searchParams }) {
           <div className="filter-key">Periode</div>
           <RangePicker aktif={kode} awal={r.awal || ''} akhir={r.akhir || ''} />
         </div>
+      </div>
+
+      <div className="g-halaman" style={{ maxWidth: 'none', marginBottom: 'var(--s5)' }}>
+        <h2 style={{ fontSize: 17 }}>Penjualan per Toko · {r.label}</h2>
+        <AnalitikToko rows={rowsToko} rowsLalu={rowsTokoLalu} k={ka} terbuka={terbuka} />
+        <h2 style={{ fontSize: 15, marginTop: 8 }}>Ringkasan laba toko</h2>
       </div>
 
       {jangkauan?.terawal && (
@@ -171,8 +186,9 @@ export default async function LaporanToko({ searchParams }) {
           sudah cair, biaya platformnya <b>nyata</b> (omzet − uang cair dari transaksi statement);
           yang belum cair ditaksir memakai tarif yang diukur dari pesanan TikTok yang sudah cair.
           Rata-rata potongan TikTok periode ini <b>{tt.tarif !== null ? (tt.tarif * 100).toFixed(1) + '%' : '—'}</b>.
-          Biaya iklannya <b>diisi manual</b> karena iklan TikTok Shop tidak tersedia di API Shop —
-          {' '}<a href="/tiktok">isi di halaman TikTok Shop</a>.
+          Biaya iklannya (GMV Max) masuk <b>otomatis dari TikTok Ads</b> untuk toko yang sudah dipetakan;
+          hari yang belum ada angka API-nya memakai isian manual —
+          {' '}<a href="/tiktok#tiktok-ads">lihat di halaman TikTok Shop</a>.
           {barisTiktok.some((x) => x.tanpaIklan) && <> <b>Biaya iklan TikTok belum diisi untuk periode
             ini</b>, jadi laba bersihnya masih terlihat lebih besar dari kenyataan.</>}
         </Catatan>

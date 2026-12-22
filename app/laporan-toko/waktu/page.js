@@ -1,10 +1,12 @@
 import Shell from '../../Shell';
-import RangePicker from '../../RangePicker';
 import { Kpi, Catatan, Batang } from '../../UI';
 import { ensureSchema, q } from '@/lib/db';
 import { laporanWaktu } from '@/lib/waktu';
-import { rentang } from '@/lib/rentang';
 import { rp, num, pct, tgl } from '@/lib/fmt';
+import { KepalaHalaman, Panel } from '../../Gurita';
+import { KendaliAnalitik, tugasTerbuka } from '../../Analitik';
+import AnalitikWaktu from './AnalitikWaktu';
+import { barisAnalitik, bacaKendali, daftarToko } from '@/lib/analitik';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,12 +45,19 @@ function Peringkat({ judul, jelas, data, label }) {
 
 export default async function PenjualanWaktu({ searchParams }) {
   await ensureSchema();
-  const kode = searchParams?.r || '30h';
-  const r = rentang(kode, searchParams?.dari || null, searchParams?.sampai || null);
-  const shopId = searchParams?.toko || null;
-  const [toko, L] = await Promise.all([
+  const ka = bacaKendali(searchParams);
+  const kode = ka.kode;
+  const r = ka.r;
+  // Blok lama hanya Shopee; toko TikTok (tt-…) tidak berlaku di sana.
+  const shopId = ka.toko && !ka.toko.startsWith('tt-') ? ka.toko : null;
+  // Kueri besar berurutan, bukan bersamaan (ANALITIK.md, Cara mengerjakan).
+  const rows = await barisAnalitik({ ...ka.r, mp: ka.mp, toko: ka.toko });
+  const rowsLalu = await barisAnalitik({ ...ka.cmp, mp: ka.mp, toko: ka.toko });
+  const [toko, daftar, L, terbuka] = await Promise.all([
     q(`SELECT shop_id, shop_name FROM shops ORDER BY shop_name`),
+    daftarToko(),
     laporanWaktu({ dari: r.dari, sampai: r.sampai, shopId }),
+    tugasTerbuka(q),
   ]);
   const k = L.kartu;
   const maksJam = Math.max(...L.perJam.map((x) => x.produk), 1);
@@ -62,9 +71,16 @@ export default async function PenjualanWaktu({ searchParams }) {
   };
 
   return (
-    <Shell judul="Penjualan Per Waktu" rute="/laporan-toko"
+    <Shell judul="Penjualan Per Waktu" rute="/laporan-toko" judulDiHalaman
            kanan={<a className="btn btn-sm" href="/laporan-toko">Ringkasan</a>}>
-      <RangePicker aktif={kode} awal={searchParams?.dari || ''} akhir={searchParams?.sampai || ''} />
+      <div className="g-halaman" style={{ marginBottom: 'var(--s5)' }}>
+        <KepalaHalaman atas={`${r.label} · ${ka.mp ? (ka.mp === 'tiktok' ? 'TikTok' : 'Shopee') : 'Shopee + TikTok'} · dibanding periode sebelumnya`}
+                       judul="Penjualan per Waktu">
+          <KendaliAnalitik path="/laporan-toko/waktu" sp={searchParams || {}} k={ka} toko={daftar} />
+        </KepalaHalaman>
+        <AnalitikWaktu rows={rows} rowsLalu={rowsLalu} k={ka} terbuka={terbuka} />
+        <h2 style={{ fontSize: 15, margin: '8px 0 0' }}>Rincian lama · khusus Shopee</h2>
+      </div>
       <div className="filter-bar">
         <div className="filter-row">
           <div className="filter-key">Toko</div>

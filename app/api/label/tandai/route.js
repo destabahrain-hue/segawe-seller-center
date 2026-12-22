@@ -51,7 +51,8 @@ export async function POST(req) {
         RETURNING order_id`, [sns]);
 
     await log('label', `${r.length + tt.length} pesanan ditandai sudah dicetak`
-      + (tt.length ? ` (${tt.length} TikTok)` : ''));
+      + (tt.length ? ` (${tt.length} TikTok)` : ''),
+      { detail: { order_sn: r.map((x) => x.order_sn).slice(0, 200), tiktok: tt.map((x) => x.order_id).slice(0, 200) } });
     return NextResponse.json({ ok: true, ditandai: r.length + tt.length });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e.message }, { status: 500 });

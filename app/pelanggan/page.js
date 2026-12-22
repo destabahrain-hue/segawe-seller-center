@@ -3,8 +3,9 @@ import RangePicker from '../RangePicker';
 import Paginasi, { bacaPer } from '../Paginasi';
 import { Kpi, Catatan, Kosong } from '../UI';
 import Filter from './Filter';
+import AnalisaPelanggan, { LabelPelanggan } from './AnalisaPelanggan';
 import { ensureSchema, q } from '@/lib/db';
-import { daftarPelanggan } from '@/lib/pelanggan';
+import { daftarPelanggan, analisaPelanggan, labelPelanggan } from '@/lib/pelanggan';
 import { rentang } from '@/lib/rentang';
 import { rp, num, pct, tgl } from '@/lib/fmt';
 
@@ -23,6 +24,7 @@ export default async function Pelanggan({ searchParams }) {
   const perHalaman = bacaPer(searchParams?.per);
   const halaman = Math.max(Number(searchParams?.hal) || 1, 1);
 
+  const analisa = await analisaPelanggan({ dari: r.dari, sampai: r.sampai, shopId: searchParams?.toko || null });
   const [toko, data] = await Promise.all([
     q(`SELECT shop_id, shop_name FROM shops ORDER BY shop_name`),
     daftarPelanggan({
@@ -83,6 +85,8 @@ export default async function Pelanggan({ searchParams }) {
         menjadi tanda bintang untuk aplikasi tanpa akses data sensitif. Yang dikirim utuh hanya username.
       </Catatan>
 
+      <AnalisaPelanggan a={analisa} />
+
       <div className="card">
         <div className="card-head" style={{ gap: 8, flexWrap: 'wrap' }}>
           <div className="filter-vals">
@@ -114,7 +118,8 @@ export default async function Pelanggan({ searchParams }) {
               {data.baris.map((b) => (
                 <tr key={b.pembeli_id}>
                   <td className="t-strong">{b.username || <span className="mono t-mute">P-{b.pembeli_id.slice(0, 8)}</span>}
-                    {b.toko > 1 && <span className="badge b-mute" style={{ marginLeft: 6 }}>{b.toko} toko</span>}</td>
+                    {b.toko > 1 && <span className="badge b-mute" style={{ marginLeft: 6 }}>{b.toko} toko</span>}
+                    {' '}<LabelPelanggan label={labelPelanggan(b, analisa.ambang)} /></td>
                   <td className="t-num">{num(b.pesanan)}</td>
                   <td className="t-num" style={b.batal ? { color: 'var(--neg)' } : undefined}>
                     {b.batal ? `${b.batal} · ${pct((b.batal / b.pesanan) * 100)}` : '—'}</td>
